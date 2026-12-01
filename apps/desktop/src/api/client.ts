@@ -4,6 +4,7 @@ import type {
   ActivityStats,
   ComparisonStats,
   DeepDone,
+  DrillQuery,
   DeepProgress,
   EmojiStats,
   ImportFinished,
@@ -21,6 +22,7 @@ import type {
   SearchOrder,
   SearchQuery,
   SearchResponse,
+  SessionList,
   StatsBounds,
   StatsFilter,
   StatsOptions,
@@ -79,6 +81,10 @@ export interface ApiClient {
   statsInteractions(filter: StatsFilter, options: StatsOptions): Promise<InteractionStats>;
   statsCompare(filter: StatsFilter, options: StatsOptions): Promise<ComparisonStats>;
   statsRecords(filter: StatsFilter, options: StatsOptions): Promise<RecordStats>;
+  /** A page of the messages behind a statistic, oldest first. */
+  statsDrill(filter: StatsFilter, query: DrillQuery, options: StatsOptions, offset: number, limit: number): Promise<SearchResponse>;
+  /** Every conversation session of the period. */
+  statsSessions(filter: StatsFilter, options: StatsOptions): Promise<SessionList>;
 
   /** URL for a stored media file (`storePath` is relative to the library root). */
   mediaUrl(storePath: string): string;

@@ -13,8 +13,8 @@ use chat_core::query::{self, HitView, MessageView, ParticipantInfo, ThreadSummar
 use chat_core::search::deep::{deep_search, sort_hits, DeepHit, DeepProgress};
 use chat_core::search::{Filters, IndexProgress, SearchIndex, SearchQuery, SortOrder};
 use chat_core::stats::{
-    self, Activity, Bounds, Comparison, EmojiStats, Interactions, Overview, Records, StatsFilter,
-    StatsOptions, WordStats, WordTimeline,
+    self, Activity, Bounds, Comparison, DrillQuery, EmojiStats, Interactions, Overview, Records,
+    SessionList, StatsFilter, StatsOptions, WordStats, WordTimeline,
 };
 use chat_core::Library;
 use serde::{Deserialize, Serialize};
@@ -482,6 +482,48 @@ async fn stats_records(
     .await
 }
 
+/// A page of the messages behind a statistic. Every matching id is found once and
+/// kept, so later pages only load their messages.
+#[tauri::command]
+async fn stats_drill(
+    state: State<'_, AppState>,
+    filter: StatsFilter,
+    query: DrillQuery,
+    options: StatsOptions,
+    offset: usize,
+    limit: usize,
+) -> CmdResult<SearchResponse> {
+    let key = stats_key("drill", (&filter, &query, &options));
+    let ids = cached_stats_arc(&state, key, move |db| {
+        stats::drill(&chat_core::db::open(db)?, &filter, &options, &query)
+    })
+    .await?;
+    let page: Vec<i64> = ids
+        .iter()
+        .skip(offset)
+        .take(limit.clamp(1, MAX_PAGE))
+        .copied()
+        .collect();
+    let lib = state.library.lock().map_err(err)?;
+    Ok(SearchResponse {
+        total: ids.len(),
+        hits: query::messages_by_ids(lib.conn(), &page).map_err(err)?,
+    })
+}
+
+#[tauri::command]
+async fn stats_sessions(
+    state: State<'_, AppState>,
+    filter: StatsFilter,
+    options: StatsOptions,
+) -> CmdResult<SessionList> {
+    let key = stats_key("sessions", (&filter, &options));
+    cached_stats(&state, key, move |db| {
+        stats::session_list(&chat_core::db::open(db)?, &filter, &options)
+    })
+    .await
+}
+
 /// Indexes queued messages on a background thread unless the indexer already runs.
 fn spawn_indexing(app: &AppHandle) {
     let state = app.state::<AppState>();
@@ -626,7 +668,9 @@ pub fn run() {
             stats_word_timeline,
             stats_interactions,
             stats_compare,
-            stats_records
+            stats_records,
+            stats_drill,
+            stats_sessions
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
