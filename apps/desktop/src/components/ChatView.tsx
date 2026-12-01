@@ -48,13 +48,14 @@ interface Props {
   jumpNonce?: number;
   onPeople: () => void;
   onSearch: () => void;
+  onStats: () => void;
   /** Leaves a jumped-to position and shows the newest messages. */
   onLatest: () => void;
   onSetHidden: () => void;
   onDelete: () => void;
 }
 
-export function ChatView({ thread, target, jumpNonce, onPeople, onSearch, onLatest, onSetHidden, onDelete }: Props) {
+export function ChatView({ thread, target, jumpNonce, onPeople, onSearch, onStats, onLatest, onSetHidden, onDelete }: Props) {
   const api = useApi();
   useDisplaySettings();
   const [msgs, setMsgs] = useState<MessageView[]>([]);
@@ -155,6 +156,9 @@ export function ChatView({ thread, target, jumpNonce, onPeople, onSearch, onLate
             Latest
           </button>
         )}
+        <button className="rounded-lg px-3 py-1.5 text-sm text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800" onClick={onStats} title="Statistics for this chat">
+          Statistics
+        </button>
         <button className="rounded-lg px-3 py-1.5 text-sm text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800" onClick={onSearch} title="Search messages (Ctrl+F)">
           Search
         </button>
