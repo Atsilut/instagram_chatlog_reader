@@ -8,6 +8,7 @@
 
 mod activity;
 mod calendar;
+mod compare;
 mod emoji;
 mod interactions;
 mod lexicon;
@@ -22,6 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{query, Result};
 
+pub use compare::{compare, Comparison, MarkCount, PersonComparison};
 pub use emoji::{
     emoji, DistinctiveEmoji, EmojiStats, Expressions, LabelCount, PersonEmoji, StretchedWord,
 };

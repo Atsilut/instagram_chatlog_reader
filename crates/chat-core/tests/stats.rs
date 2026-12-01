@@ -823,3 +823,52 @@ fn group_chat_turn_taking() {
     assert_eq!((of(bob).short_replies, of(cat).short_replies), (2, 2));
     assert_eq!(of(cat).long_replies, 0);
 }
+
+#[test]
+fn comparison_matches_the_other_statistics() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, id) = chat(
+        tmp.path(),
+        "joy_111",
+        "Joy",
+        &[
+            m("Joy", "Jul 01, 2025 9:00 am", "hi!! 😀"),
+            m(ME, "Jul 01, 2025 9:03 am", "hey, how are you?"),
+            m("Joy", "Jul 01, 2025 9:04 am", "good"),
+            m("Joy", "Jul 01, 2025 11:30 pm", "night 😴😴"),
+            m(ME, "Jul 02, 2025 8:00 am", "see https://example.com"),
+        ],
+    );
+    let joy = person(&lib, id, "Joy");
+    let options = stats::StatsOptions::default();
+    let c = stats::compare(lib.conn(), &whole(id), &options).unwrap();
+    let o = stats::overview(lib.conn(), &whole(id)).unwrap();
+    let e = stats::emoji(lib.conn(), &whole(id)).unwrap();
+    let i = stats::interactions(lib.conn(), &whole(id), &options).unwrap();
+
+    assert_eq!(c.people.len(), 2);
+    for (p, cp) in c.people.iter().enumerate() {
+        assert_eq!(cp.participant_id, o.people[p].participant_id);
+        assert_eq!(cp.messages, o.people[p].totals.messages);
+        assert_eq!(cp.unique_words, o.people[p].totals.unique_words);
+        assert_eq!(cp.links, o.people[p].totals.links);
+        assert_eq!(cp.emoji, e.people[p].emoji);
+        assert_eq!(cp.responses, i.people[p].responses.count);
+        assert_eq!(cp.initiated, i.people[p].initiated);
+        assert_eq!(cp.questions, i.people[p].questions);
+        let hours: f64 = c.hourly_share[p].iter().sum();
+        let days: f64 = c.weekday_share[p].iter().sum();
+        assert!((hours - 1.0).abs() < 1e-9 && (days - 1.0).abs() < 1e-9);
+        assert_eq!(c.hourly_share[p].len(), 24);
+    }
+    let j = c.people.iter().find(|p| p.participant_id == joy).unwrap();
+    assert_eq!((j.messages, j.emoji, j.peak_hour), (3, 3, Some(9)));
+    assert_eq!(j.response_avg_minutes, 1.0);
+    let marks: Vec<(&str, i64)> = j
+        .punctuation
+        .iter()
+        .filter(|m| m.count > 0)
+        .map(|m| (m.mark.as_str(), m.count))
+        .collect();
+    assert_eq!(marks, vec![("!!", 1)]);
+}
