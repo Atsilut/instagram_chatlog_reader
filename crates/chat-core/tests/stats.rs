@@ -872,3 +872,74 @@ fn comparison_matches_the_other_statistics() {
         .collect();
     assert_eq!(marks, vec![("!!", 1)]);
 }
+
+#[test]
+fn records_pick_the_earliest_extremes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pizza = "pizza pizza pizza and more pizza tonight 🍕🍕🍕";
+    let msgs = [
+        m("Joy", "Jul 01, 2025 9:00 am", "hello there friend"),
+        m(ME, "Jul 01, 2025 9:01 am", "k"),
+        m("Joy", "Jul 01, 2025 9:02 am", pizza),
+        m(ME, "Jul 01, 2025 9:03 am", "").photo("1.jpg"),
+        m(ME, "Jul 02, 2025 10:00 am", "ok and you"),
+        m("Joy", "Aug 03, 2025 9:00 am", "x"),
+    ];
+    let export = write_chat(
+        tmp.path(),
+        "2025-08-05",
+        "joy_111",
+        "Joy",
+        &msgs,
+        100,
+        &["1.jpg"],
+    );
+    let mut lib = library(tmp.path());
+    run(&mut lib, &[export]);
+    let id = query::threads(lib.conn()).unwrap()[0].id;
+    let joy = person(&lib, id, "Joy");
+    let bob = person(&lib, id, ME);
+    let jul_1 = minute(2025, 7, 1, 0, 0) / 1440;
+
+    let r = stats::records(lib.conn(), &whole(id), &Default::default()).unwrap();
+    let longest = r.longest_message.unwrap();
+    assert_eq!(
+        (longest.participant_id, longest.preview.as_str()),
+        (joy, pizza)
+    );
+    let shortest = r.shortest_message.unwrap();
+    assert_eq!((shortest.participant_id, shortest.value), (bob, 1));
+    assert_eq!(shortest.preview, "k");
+    let emoji = r.most_emoji_message.unwrap();
+    assert_eq!((emoji.value, emoji.minute), (3, minute(2025, 7, 1, 9, 2)));
+
+    let day = r.most_messages_day.unwrap();
+    assert_eq!((day.day, day.value), (jul_1, 4));
+    assert_eq!(r.most_words_day.unwrap().day, jul_1);
+    assert_eq!(r.most_media_day.unwrap().value, 1);
+    let month = r.most_active_month.unwrap();
+    assert_eq!((month.period, month.value), (2025 * 12 + 6, 5));
+    assert_eq!(r.most_active_year.unwrap().value, 6);
+    let word = r.top_word_day.unwrap();
+    assert_eq!(
+        (word.day, word.word.as_str(), word.count),
+        (jul_1, "pizza", 4)
+    );
+
+    assert_eq!(r.longest_conversation.unwrap().minutes, 3);
+    let silence = r.longest_silence.unwrap();
+    assert_eq!(silence.to_minute, minute(2025, 8, 3, 9, 0));
+    let fastest = r.fastest_response.unwrap();
+    assert_eq!((fastest.participant_id, fastest.minutes), (bob, 1));
+    let run = r.most_consecutive.unwrap();
+    assert_eq!((run.participant_id, run.messages), (bob, 2));
+
+    let filter = stats::StatsFilter {
+        participant_ids: vec![joy],
+        ..whole(id)
+    };
+    let r = stats::records(lib.conn(), &filter, &Default::default()).unwrap();
+    assert_eq!(r.shortest_message.unwrap().preview, "x");
+    assert_eq!(r.most_media_day, None);
+    assert_eq!(r.most_messages_day.unwrap().value, 2);
+}

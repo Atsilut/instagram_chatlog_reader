@@ -13,6 +13,7 @@ mod emoji;
 mod interactions;
 mod lexicon;
 mod overview;
+mod records;
 mod scan;
 mod sessions;
 mod text;
@@ -38,6 +39,7 @@ pub use activity::{
     YearCount,
 };
 pub use overview::{overview, Bucket, MonthCount, Overview, PersonTotals, Totals};
+pub use records::{records, DayRecord, DayWordRecord, MessageRecord, PeriodRecord, Records};
 pub use scan::MediaCounts;
 pub use sessions::{Gap, SessionInfo, SessionStats};
 pub use words::{

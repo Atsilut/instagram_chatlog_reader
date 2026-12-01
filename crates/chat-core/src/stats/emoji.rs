@@ -175,7 +175,7 @@ fn emoji_of(grapheme: &str) -> Option<&'static str> {
 }
 
 /// Emoji of `text` in order, with whether each one directly follows the previous emoji.
-fn emoji_in(text: &str) -> Vec<(&'static str, bool)> {
+pub(crate) fn emoji_in(text: &str) -> Vec<(&'static str, bool)> {
     let mut out = Vec::new();
     let mut after_emoji = false;
     for g in text.graphemes(true) {
