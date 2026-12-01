@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import type { Capitalization, EmojiStats, WordCategory, WordCount, WordStats, WordTimeline } from "../../api";
-import { avatarColor, formatMonthIndex, seriesFill } from "../../lib/format";
+import { avatarColor, formatMonthIndex, seriesFill, seriesStroke } from "../../lib/format";
 import { hideWord } from "../../lib/statsSettings";
 import { BarChart, Legend, type BarSeries } from "./charts/BarChart";
 import { LineChart } from "./charts/LineChart";
@@ -155,7 +155,7 @@ function Words({ w, ctx }: { w: WordStats; ctx: TabContext }) {
             Chart
           </button>
         </form>
-        {query ? <Timeline ctx={ctx} query={query} names={names} /> : <p className="text-sm text-zinc-500">Type a word, or click one in the cloud, to see how often it was used each month.</p>}
+        {query ? <Timeline ctx={ctx} query={query} ids={ids} names={names} /> : <p className="text-sm text-zinc-500">Type a word, or click one in the cloud, to see how often it was used each month.</p>}
       </ChartCard>
 
       <ChartCard title="Top words" note={perNote ?? "× hides a word from every word list"}>
@@ -337,12 +337,14 @@ function Words({ w, ctx }: { w: WordStats; ctx: TabContext }) {
   );
 }
 
-function Timeline({ ctx, query, names }: { ctx: TabContext; query: string; names: string[] }) {
+function Timeline({ ctx, query, ids, names }: { ctx: TabContext; query: string; ids: number[]; names: string[] }) {
   const result = useStats<WordTimeline>(ctx.cache, statsKey("wordTimeline", ctx.filter, query), () => ctx.api.statsWordTimeline(ctx.filter, query));
   const t = result.data;
   if (result.error) return <p className="text-sm text-red-500">{result.error}</p>;
   if (!t) return <p className="py-6 text-center text-sm text-zinc-500">Counting...</p>;
   if (!t.query.length) return <p className="text-sm text-zinc-500">There are no words to look for in “{query}”.</p>;
+  const many = ids.length > 1;
+  const lines = many ? ids.map((id, i) => ({ name: names[i], values: t.months.map((m) => m.byPerson[i] ?? 0), stroke: seriesStroke(id) })) : [];
   return (
     <div className={`transition-opacity ${result.loading ? "opacity-60" : ""}`}>
       <p className="mb-2 text-xs text-zinc-500">
@@ -350,7 +352,10 @@ function Timeline({ ctx, query, names }: { ctx: TabContext; query: string; names
         {names.length > 1 && ` · ${t.byPerson.map((v, i) => `${names[i]} ${num(v)}`).join(" · ")}`}
       </p>
       {t.months.length > 1 ? (
-        <LineChart values={t.months.map((m) => m.total)} label={(i) => formatMonthIndex(t.months[i].month)} />
+        <>
+          <LineChart values={t.months.map((m) => m.total)} lines={lines} label={(i) => formatMonthIndex(t.months[i].month)} />
+          {many && <Legend items={[{ name: "Total", color: "bg-zinc-700 dark:bg-zinc-200" }, ...ids.map((id, i) => ({ name: names[i], color: avatarColor(id) }))]} />}
+        </>
       ) : (
         <p className="text-sm text-zinc-500">The period covers a single month.</p>
       )}
