@@ -28,8 +28,8 @@ function Activity({ a, ctx }: { a: ActivityStats; ctx: TabContext }) {
   const byDay = new Map(a.days.map((d) => [d.day, d]));
   const open = ctx.onOpenMessage;
   const openDay = (day: number) => {
-    const d = byDay.get(day);
-    if (d) open(d.firstSortKey);
+    if (!byDay.has(day)) return;
+    ctx.drill({ kind: "day", day }, formatDayNumber(day));
   };
 
   const series: BarSeries[] = a.people.map((id) => ({ name: nameOf(ctx.thread, id), fill: seriesFill(id) }));
@@ -43,7 +43,7 @@ function Activity({ a, ctx }: { a: ActivityStats; ctx: TabContext }) {
 
   return (
     <>
-      <ChartCard title="Messages per day" note="click a day to open it">
+      <ChartCard title="Messages per day" note="click a day to list its messages">
         <LineChart values={daily} label={(i) => formatDayNumber(firstDay + i)} onSelect={(i) => openDay(firstDay + i)} />
       </ChartCard>
 
@@ -59,26 +59,55 @@ function Activity({ a, ctx }: { a: ActivityStats; ctx: TabContext }) {
       </ChartCard>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <ChartCard title="By hour of day">
-          <BarChart groups={groups(a.hourly, formatHour)} series={series} />
+        <ChartCard title="By hour of day" note="click a bar to list messages">
+          <BarChart
+            groups={groups(a.hourly, formatHour)}
+            series={series}
+            onSelect={(i) => a.hourly[i].total > 0 && ctx.drill({ kind: "hour", hour: i }, formatHour(i))}
+          />
           {legend}
         </ChartCard>
-        <ChartCard title="By day of the week">
-          <BarChart groups={groups(weekOrder.map((wd) => a.weekday[wd]), (i) => dayNames[i])} series={series} />
+        <ChartCard title="By day of the week" note="click a bar to list messages">
+          <BarChart
+            groups={groups(
+              weekOrder.map((wd) => a.weekday[wd]),
+              (i) => dayNames[i],
+            )}
+            series={series}
+            onSelect={(i) => {
+              const weekday = weekOrder[i];
+              if (a.weekday[weekday].total > 0) ctx.drill({ kind: "weekday", weekday }, dayNames[i]);
+            }}
+          />
           {legend}
         </ChartCard>
       </div>
 
-      <ChartCard title="Weekday and hour">
-        <Heatmap matrix={a.heatmap} rowOrder={weekOrder} rowLabels={dayNames} hourLabel={formatHour} />
+      <ChartCard title="Weekday and hour" note="click a cell to list messages">
+        <Heatmap
+          matrix={a.heatmap}
+          rowOrder={weekOrder}
+          rowLabels={dayNames}
+          hourLabel={formatHour}
+          onSelect={(weekday, hour) => ctx.drill({ kind: "hour", hour, weekday }, `${dayNames[weekOrder.indexOf(weekday)]} ${formatHour(hour)}`)}
+        />
       </ChartCard>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <ChartCard title="By month">
-          <BarChart groups={a.months.map((m) => ({ label: formatMonthIndex(m.month), values: m.byPerson }))} series={series} labelWidth={56} />
+        <ChartCard title="By month" note="click a bar to list messages">
+          <BarChart
+            groups={a.months.map((m) => ({ label: formatMonthIndex(m.month), values: m.byPerson }))}
+            series={series}
+            labelWidth={56}
+            onSelect={(i) => a.months[i].total > 0 && ctx.drill({ kind: "month", month: a.months[i].month }, formatMonthIndex(a.months[i].month))}
+          />
         </ChartCard>
-        <ChartCard title="By year">
-          <BarChart groups={a.years.map((y) => ({ label: String(y.year), values: y.byPerson }))} series={series} />
+        <ChartCard title="By year" note="click a bar to list messages">
+          <BarChart
+            groups={a.years.map((y) => ({ label: String(y.year), values: y.byPerson }))}
+            series={series}
+            onSelect={(i) => a.years[i].total > 0 && ctx.drill({ kind: "year", year: a.years[i].year }, String(a.years[i].year))}
+          />
         </ChartCard>
       </div>
 
@@ -129,7 +158,15 @@ function Activity({ a, ctx }: { a: ActivityStats; ctx: TabContext }) {
             label="Longest conversation"
             value={sessions.longest ? formatDuration(sessions.longest.minutes) : "–"}
             hint={sessions.longest ? `${num(sessions.longest.messages)} messages · ${formatDayNumber(Math.floor(sessions.longest.startMinute / 1440))}` : undefined}
-            onClick={sessions.longest ? () => open(sessions.longest!.firstSortKey) : undefined}
+            onClick={
+              sessions.longest
+                ? () =>
+                    ctx.drill(
+                      { kind: "session", firstSortKey: sessions.longest!.firstSortKey, lastSortKey: sessions.longest!.lastSortKey },
+                      `Longest conversation · ${formatDayNumber(Math.floor(sessions.longest!.startMinute / 1440))}`,
+                    )
+                : undefined
+            }
           />
           <StatCard
             label="Longest silence"
@@ -140,11 +177,11 @@ function Activity({ a, ctx }: { a: ActivityStats; ctx: TabContext }) {
         </div>
       </section>
 
-      <ChartCard title="Busiest days" note="click to open">
+      <ChartCard title="Busiest days" note="click to list messages">
         <ol className="grid gap-1 text-sm sm:grid-cols-2">
           {a.peakDays.map((d, i) => (
             <li key={d.day}>
-              <button type="button" className="flex w-full items-center gap-3 rounded-lg px-2 py-1 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800" onClick={() => open(d.firstSortKey)}>
+              <button type="button" className="flex w-full items-center gap-3 rounded-lg px-2 py-1 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800" onClick={() => openDay(d.day)}>
                 <span className="w-4 text-zinc-400 tabular-nums">{i + 1}</span>
                 <span className="flex-1 truncate">{formatDayNumber(d.day)}</span>
                 <span className="text-zinc-500 tabular-nums">{num(d.total)} messages</span>

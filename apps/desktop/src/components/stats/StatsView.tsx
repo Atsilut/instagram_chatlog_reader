@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useApi, type StatsBounds, type ThreadSummary } from "../../api";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useApi, type DrillQuery, type StatsBounds, type StatsFilter, type ThreadSummary } from "../../api";
 import { threadTitle } from "../../lib/format";
 import { useDisplaySettings } from "../../lib/settings";
 import {
@@ -21,7 +21,8 @@ import {
   type StatsSettings,
 } from "../../lib/statsSettings";
 import { ActivityTab } from "./ActivityTab";
-import type { TabContext } from "./common";
+import type { DrillOpts, TabContext } from "./common";
+import { DrillPanel, type DrillRequest } from "./DrillPanel";
 import { FilterBar } from "./FilterBar";
 import { InteractionsTab } from "./InteractionsTab";
 import { MessagesTab } from "./MessagesTab";
@@ -60,6 +61,7 @@ export function StatsView({ thread, hidden = false, onBack, onOpenMessage }: Pro
   const [selected, setSelected] = useState<number[]>(() => thread.participants.map((p) => p.id));
   const [bounds, setBounds] = useState<StatsBounds | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [drill, setDrill] = useState<DrillRequest | null>(null);
   const cache = useRef<StatsCache>(new Map()).current;
   const body = useRef<HTMLDivElement>(null);
   /** Hiding the view loses its scroll position, so it is tracked and put back. */
@@ -85,6 +87,24 @@ export function StatsView({ thread, hidden = false, onBack, onOpenMessage }: Pro
     }),
     [settings.sessionGapMin, settings.extraStopWords, settings.removedStopWords, settings.responseMaxMin, settings.responseExcludeKinds],
   );
+
+  useEffect(() => {
+    setDrill(null);
+  }, [filter]);
+
+  const openDrill = useCallback((query: DrillQuery, title: string, opts?: DrillOpts) => {
+    let next: StatsFilter | undefined = opts?.filter;
+    if (opts?.participantId !== undefined) {
+      next = { ...(next ?? filter), participantIds: [opts.participantId] };
+    }
+    setDrill({
+      query,
+      title,
+      filter: next,
+      terms: opts?.terms,
+    });
+  }, [filter]);
+
   const ctx: TabContext = {
     api,
     cache,
@@ -93,6 +113,7 @@ export function StatsView({ thread, hidden = false, onBack, onOpenMessage }: Pro
     options,
     perThousand: settings.perThousand,
     onOpenMessage,
+    drill: openDrill,
   };
 
   useEffect(() => {
@@ -144,27 +165,39 @@ export function StatsView({ thread, hidden = false, onBack, onOpenMessage }: Pro
         ))}
       </nav>
 
-      <div
-        ref={body}
-        className="flex-1 overflow-y-auto p-5"
-        onScroll={(e) => {
-          if (!hidden) scrollTop.current = e.currentTarget.scrollTop;
-        }}
-      >
-        {error ? (
-          <p className="text-sm text-red-500">{error}</p>
-        ) : tab === "overview" ? (
-          <OverviewTab ctx={ctx} />
-        ) : tab === "messages" ? (
-          <MessagesTab ctx={ctx} />
-        ) : tab === "words" ? (
-          <WordsTab ctx={ctx} />
-        ) : tab === "activity" ? (
-          <ActivityTab ctx={ctx} />
-        ) : tab === "interactions" ? (
-          <InteractionsTab ctx={ctx} />
-        ) : (
-          <RecordsTab ctx={ctx} />
+      <div className="flex min-h-0 flex-1">
+        <div
+          ref={body}
+          className="min-w-0 flex-1 overflow-y-auto p-5"
+          onScroll={(e) => {
+            if (!hidden) scrollTop.current = e.currentTarget.scrollTop;
+          }}
+        >
+          {error ? (
+            <p className="text-sm text-red-500">{error}</p>
+          ) : tab === "overview" ? (
+            <OverviewTab ctx={ctx} />
+          ) : tab === "messages" ? (
+            <MessagesTab ctx={ctx} />
+          ) : tab === "words" ? (
+            <WordsTab ctx={ctx} />
+          ) : tab === "activity" ? (
+            <ActivityTab ctx={ctx} />
+          ) : tab === "interactions" ? (
+            <InteractionsTab ctx={ctx} />
+          ) : (
+            <RecordsTab ctx={ctx} />
+          )}
+        </div>
+        {drill && (
+          <DrillPanel
+            thread={thread}
+            filter={filter}
+            options={options}
+            request={drill}
+            onClose={() => setDrill(null)}
+            onOpenMessage={onOpenMessage}
+          />
         )}
       </div>
     </section>
