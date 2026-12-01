@@ -146,6 +146,10 @@ export interface StatsOptions {
   extraStopWords?: string[];
   /** Built-in stop words that should be counted after all. Missing means none. */
   removedStopWords?: string[];
+  /** A reply later than this many minutes is not a response. Missing means 360. */
+  responseMaxMin?: number;
+  /** Message kinds (`like`, `media`, `share`, `link`) left out of reply pairing. */
+  responseExcludeKinds?: string[];
 }
 
 export interface StatsBounds {
@@ -478,6 +482,189 @@ export interface EmojiStats {
   sequences: LabelCount[];
   months: MonthCount[];
   expressions: Expressions;
+}
+
+/** A message from someone other than the sender of the message before it, within the response window. */
+export interface Response {
+  /** Who replied. */
+  participantId: number;
+  /** Who sent the message being answered. */
+  toParticipantId: number;
+  minutes: number;
+  /** When the reply was sent. */
+  minute: number;
+  sortKey: number;
+  /** The message being answered. */
+  promptSortKey: number;
+}
+
+export interface ResponseSummary {
+  count: number;
+  avgMinutes: number;
+  medianMinutes: number | null;
+  /** The earliest of the fastest responses. */
+  fastest: Response | null;
+  /** The earliest of the slowest responses. */
+  slowest: Response | null;
+}
+
+/** Responses that took `min..=max` minutes. */
+export interface ResponseBucket {
+  min: number;
+  max: number;
+  total: number;
+  byPerson: number[];
+}
+
+export interface HourResponses {
+  count: number;
+  avgMinutes: number;
+  medianMinutes: number | null;
+}
+
+/** Consecutive messages from one person with nobody else writing in between. */
+export interface Run {
+  participantId: number;
+  messages: number;
+  minutes: number;
+  startMinute: number;
+  firstSortKey: number;
+  lastSortKey: number;
+}
+
+export interface PersonInteractions {
+  participantId: number;
+  messages: number;
+  /** Messages from everyone else, selected or not. */
+  received: number;
+  sentReceivedRatio: number;
+  responses: ResponseSummary;
+  initiated: number;
+  ended: number;
+  /** Part of all sessions this person started, 0..1. */
+  initiationShare: number;
+  runs: number;
+  avgRun: number;
+  /** Runs of two or more messages. */
+  doubleTexts: number;
+  doubleTextShare: number;
+  /** Messages sent directly after one's own message. */
+  consecutive: number;
+  longestRun: Run | null;
+  questions: number;
+  questionShare: number;
+  /** Text responses of one to three words. */
+  shortReplies: number;
+  /** Responses longer than `longReplyChars`. */
+  longReplies: number;
+}
+
+/** Every `byPerson` list follows the order of `people`. */
+export interface InteractionStats {
+  /** The longest time that still counted as a response. */
+  responseMaxMin: number;
+  responses: ResponseSummary;
+  histogram: ResponseBucket[];
+  /** 24 entries, by the hour of the message being answered. */
+  byHour: HourResponses[];
+  /** Conversation sessions, built from everyone's messages. */
+  sessions: number;
+  longestRun: Run | null;
+  /** The longest-lasting part of a run without a silence longer than the session gap. */
+  longestStreak: Run | null;
+  /** The 90th percentile of text message lengths, in characters. */
+  longReplyChars: number;
+  people: PersonInteractions[];
+}
+
+export interface MarkCount {
+  mark: string;
+  count: number;
+}
+
+export interface PersonComparison {
+  participantId: number;
+  messages: number;
+  messageShare: number;
+  words: number;
+  avgChars: number;
+  avgWords: number;
+  uniqueWords: number;
+  emoji: number;
+  uniqueEmoji: number;
+  emojiDiversity: number;
+  emojiShare: number;
+  punctuation: MarkCount[];
+  responses: number;
+  responseAvgMinutes: number;
+  responseMedianMinutes: number | null;
+  initiated: number;
+  initiationShare: number;
+  doubleTexts: number;
+  doubleTextShare: number;
+  questions: number;
+  questionShare: number;
+  media: MediaCounts;
+  mediaTotal: number;
+  links: number;
+  peakHour: number | null;
+}
+
+export interface ComparisonStats {
+  people: PersonComparison[];
+  /** `[person][hour]`: the part of that person's messages sent in each hour. */
+  hourlyShare: number[][];
+  /** `[person][weekday]`, Sunday first. */
+  weekdayShare: number[][];
+}
+
+export interface MessageRecord {
+  participantId: number;
+  sortKey: number;
+  minute: number;
+  value: number;
+  /** The start of the message's text. */
+  preview: string;
+}
+
+export interface DayRecord {
+  /** Days since 1970-01-01. */
+  day: number;
+  value: number;
+  sortKey: number;
+}
+
+/** A month (`year * 12 + month0`) or a year. */
+export interface PeriodRecord {
+  period: number;
+  value: number;
+  sortKey: number;
+}
+
+export interface DayWordRecord {
+  day: number;
+  word: string;
+  count: number;
+  sortKey: number;
+}
+
+/** Each record is `null` when nothing in the period qualifies. */
+export interface RecordStats {
+  longestMessage: MessageRecord | null;
+  shortestMessage: MessageRecord | null;
+  mostEmojiMessage: MessageRecord | null;
+  mostMessagesDay: DayRecord | null;
+  mostWordsDay: DayRecord | null;
+  mostMediaDay: DayRecord | null;
+  mostActiveMonth: PeriodRecord | null;
+  mostActiveYear: PeriodRecord | null;
+  topWordDay: DayWordRecord | null;
+  longestConversation: SessionInfo | null;
+  longestSilence: Gap | null;
+  fastestResponse: Response | null;
+  slowestResponse: Response | null;
+  mostConsecutive: Run | null;
+  longestStreak: Run | null;
 }
 
 export interface ImportProgress {
