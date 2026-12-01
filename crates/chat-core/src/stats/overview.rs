@@ -185,7 +185,7 @@ pub fn overview(conn: &Connection, filter: &StatsFilter) -> Result<Overview> {
                 let clean = text::strip_urls(t);
                 let m = text::measure(&clean);
                 if m.chars > 0 {
-                    for w in text::vocab_words(&clean) {
+                    for w in text::tokens(&clean).into_iter().map(|t| t.word) {
                         if !each[p].vocab.contains(&w) {
                             each[p].vocab.insert(w.clone());
                         }

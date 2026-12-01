@@ -1,0 +1,20 @@
+# Korean words that end in a particle syllable but are whole words.
+# The tokenizer leaves them as they are.
+고양이
+어린이
+거북이
+원숭이
+호랑이
+지렁이
+멍멍이
+야옹이
+꼬맹이
+막둥이
+까마귀
+제주도
+강원도
+경기도
+충청도
+전라도
+경상도
+불필요

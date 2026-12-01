@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Basic text measures: URLs, characters, words and vocabulary.
+//! Basic text measures (URLs, characters, words) and the tokenizer word statistics
+//! count with.
 
 use std::borrow::Cow;
 use std::ops::Range;
 
+use unicode_normalization::UnicodeNormalization;
 use unicode_segmentation::UnicodeSegmentation;
+
+use super::lexicon;
 
 const URL_PREFIXES: [&str; 3] = ["http://", "https://", "www."];
 const URL_LEAD: &[char] = &['(', '<', '[', '"', '\''];
@@ -62,11 +66,176 @@ pub(crate) fn measure(text: &str) -> TextMeasure {
     }
 }
 
-/// Lowercased words that contain at least one letter.
-pub(crate) fn vocab_words(text: &str) -> impl Iterator<Item = String> + '_ {
-    text.unicode_words()
-        .filter(|w| w.chars().any(char::is_alphabetic))
-        .map(str::to_lowercase)
+/// Korean particles and endings, longest first so "에서도" wins over "도".
+const KO_PARTICLES: [&str; 47] = [
+    "에서는",
+    "에서도",
+    "에게는",
+    "에게도",
+    "한테는",
+    "한테도",
+    "으로는",
+    "으로도",
+    "이에요",
+    "까지도",
+    "부터는",
+    "이라서",
+    "이랑은",
+    "에서",
+    "에게",
+    "한테",
+    "께서",
+    "까지",
+    "부터",
+    "으로",
+    "이랑",
+    "처럼",
+    "이나",
+    "이야",
+    "이요",
+    "예요",
+    "이고",
+    "마다",
+    "라도",
+    "이라",
+    "은요",
+    "는요",
+    "은",
+    "는",
+    "이",
+    "가",
+    "을",
+    "를",
+    "에",
+    "도",
+    "만",
+    "의",
+    "로",
+    "와",
+    "과",
+    "요",
+    "야",
+];
+
+/// A Korean word keeps at least this many syllables after a particle is stripped.
+const MIN_STEM_SYLLABLES: usize = 2;
+
+/// One counted word of a message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Token {
+    /// Lowercased, with runs of one repeated letter squeezed and a Korean particle
+    /// stripped: the form words are counted under.
+    pub word: String,
+    /// The spelling as written.
+    pub raw: String,
+    /// Whether squeezing shortened the word, as in "soooo" for "so".
+    pub stretched: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Script {
+    Latin,
+    Hangul,
+    /// Hangul letters written on their own, as in ㅋㅋ or ㅠㅠ.
+    Jamo,
+    Other,
+}
+
+fn script(c: char) -> Script {
+    match c {
+        '\u{AC00}'..='\u{D7A3}' => Script::Hangul,
+        '\u{1100}'..='\u{11FF}'
+        | '\u{3130}'..='\u{318F}'
+        | '\u{A960}'..='\u{A97F}'
+        | '\u{D7B0}'..='\u{D7FF}' => Script::Jamo,
+        'a'..='z' | 'A'..='Z' | '\u{C0}'..='\u{24F}' | '\u{1E00}'..='\u{1EFF}' => Script::Latin,
+        _ => Script::Other,
+    }
+}
+
+/// Words of text that already had its URLs stripped, in order. Words are cut again
+/// where the script changes, so "진짜ㅋㅋㅋ" is "진짜" and "ㅋㅋ"; words without a
+/// letter, such as numbers, are left out.
+pub(crate) fn tokens(text: &str) -> Vec<Token> {
+    let mut out = Vec::new();
+    for word in text.unicode_words() {
+        let word: String = word.nfc().collect();
+        for part in split_scripts(&word) {
+            if let Some(t) = token(part) {
+                out.push(t);
+            }
+        }
+    }
+    out
+}
+
+/// Pieces of `word` with letters of one script each; other characters stay with the
+/// letters before them.
+fn split_scripts(word: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut start = 0;
+    let mut current = None;
+    for (i, c) in word.char_indices().filter(|(_, c)| c.is_alphabetic()) {
+        let s = script(c);
+        match current {
+            Some(cur) if cur != s => {
+                parts.push(&word[start..i]);
+                start = i;
+                current = Some(s);
+            }
+            None => current = Some(s),
+            _ => {}
+        }
+    }
+    parts.push(&word[start..]);
+    parts
+}
+
+fn token(raw: &str) -> Option<Token> {
+    if !raw.chars().any(char::is_alphabetic) {
+        return None;
+    }
+    let lower = raw.to_lowercase();
+    let squeezed = squeeze(&lower);
+    let stretched = squeezed.len() != lower.len();
+    Some(Token {
+        word: strip_particle(&squeezed).to_owned(),
+        raw: raw.to_owned(),
+        stretched,
+    })
+}
+
+/// Runs of 3 or more of the same letter shortened to one Latin letter ("soooo" is
+/// "so") or two of any other script, so every length of ㅋㅋㅋ or 하하하 is one word.
+fn squeeze(word: &str) -> String {
+    let mut out = String::with_capacity(word.len());
+    let mut chars = word.chars().peekable();
+    while let Some(c) = chars.next() {
+        let mut run = 1;
+        while chars.peek() == Some(&c) {
+            chars.next();
+            run += 1;
+        }
+        let n = match (run >= 3 && c.is_alphabetic(), script(c)) {
+            (false, _) => run,
+            (true, Script::Latin) => 1,
+            (true, _) => 2,
+        };
+        out.extend(std::iter::repeat_n(c, n));
+    }
+    out
+}
+
+/// A Korean word without its trailing particle, when a long enough stem is left.
+fn strip_particle(word: &str) -> &str {
+    if !word.chars().all(|c| script(c) == Script::Hangul) || lexicon::ko_keep().contains(word) {
+        return word;
+    }
+    KO_PARTICLES
+        .iter()
+        .filter_map(|p| word.strip_suffix(p))
+        .find(|stem| stem.chars().count() >= MIN_STEM_SYLLABLES)
+        .unwrap_or(word)
 }
 
 #[cfg(test)]
@@ -114,10 +283,62 @@ mod tests {
         );
     }
 
+    fn words(text: &str) -> Vec<String> {
+        tokens(text).into_iter().map(|t| t.word).collect()
+    }
+
     #[test]
     fn vocabulary_is_case_insensitive_and_skips_numbers() {
-        let words: Vec<String> = vocab_words("Hello hello 2 apples").collect();
-        assert_eq!(words, vec!["hello", "hello", "apples"]);
+        assert_eq!(
+            words("Hello hello 2 apples"),
+            vec!["hello", "hello", "apples"]
+        );
         assert_eq!(measured("Hello hello 2 apples").words, 4);
+    }
+
+    #[test]
+    fn latin_words_keep_accents_and_apostrophes() {
+        assert_eq!(words("Café CAFÉ don't"), vec!["café", "café", "don't"]);
+        // A decomposed é is composed first, so both spellings are one word.
+        assert_eq!(words("cafe\u{301}"), vec!["café"]);
+    }
+
+    #[test]
+    fn korean_particles_are_stripped_from_long_enough_stems() {
+        assert_eq!(
+            words("친구가 친구한테는 학교에서도"),
+            vec!["친구", "친구", "학교"]
+        );
+        assert_eq!(words("진짜야 뭐해요"), vec!["진짜", "뭐해"]);
+        // One syllable would be left, or the word is on the keep list.
+        assert_eq!(words("사이 누가 고양이"), vec!["사이", "누가", "고양이"]);
+        // The longest particle leaves too little, so a shorter one is tried.
+        assert_eq!(words("사이야"), vec!["사이"]);
+    }
+
+    #[test]
+    fn words_are_cut_where_the_script_changes() {
+        assert_eq!(words("진짜ㅋㅋㅋ"), vec!["진짜", "ㅋㅋ"]);
+        assert_eq!(words("ok이야"), vec!["ok", "이야"]);
+        assert_eq!(words("ㅠㅠ 2개"), vec!["ㅠㅠ", "2개"]);
+    }
+
+    #[test]
+    fn repeated_letters_are_squeezed_but_spelling_is_kept() {
+        let t = &tokens("Soooo")[0];
+        assert_eq!(
+            (t.word.as_str(), t.raw.as_str(), t.stretched),
+            ("so", "Soooo", true)
+        );
+        let t = &tokens("good")[0];
+        assert_eq!((t.word.as_str(), t.stretched), ("good", false));
+        assert_eq!(
+            words("ㅋㅋ ㅋㅋㅋㅋㅋ ㅎㅎㅎ"),
+            vec!["ㅋㅋ", "ㅋㅋ", "ㅎㅎ"]
+        );
+        assert_eq!(words("하하 하하하하"), vec!["하하", "하하"]);
+        assert!(!tokens("ㅋㅋ")[0].stretched);
+        // Digits are not letters, so 1000 is not squeezed (and is not a word).
+        assert_eq!(words("a1000b"), vec!["a1000b"]);
     }
 }

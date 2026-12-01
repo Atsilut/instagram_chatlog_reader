@@ -8,6 +8,7 @@
 
 mod activity;
 mod calendar;
+mod lexicon;
 mod overview;
 mod scan;
 mod sessions;
