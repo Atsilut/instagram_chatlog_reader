@@ -143,7 +143,7 @@ pub(crate) fn for_each(
     ))?;
     let mut rows = stmt.query(params![filter.thread_id, lo, hi])?;
     while let Some(r) = rows.next()? {
-        let text: Option<String> = r.get(4)?;
+        let text = r.get::<_, Option<String>>(4)?.and_then(text::written);
         let part_types: Option<String> = r.get(5)?;
         let link_urls: Option<String> = r.get(6)?;
 

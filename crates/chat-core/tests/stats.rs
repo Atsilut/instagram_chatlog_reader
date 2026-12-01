@@ -631,3 +631,30 @@ fn emoji_counts_share_and_expressions() {
     assert_eq!(label(&x.laughter, "lol"), Some(1));
     assert_eq!(x.laughter[0].label, "😂");
 }
+
+#[test]
+fn generated_text_is_left_out_of_text_statistics() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut msgs = Vec::new();
+    for i in 0..4 {
+        let time = format!("Jul 0{}, 2025 9:00 am", i + 1);
+        msgs.push(m("Joy", &time, "Joy sent an attachment."));
+        msgs.push(m(
+            ME,
+            &time.replace("9:00", "9:01"),
+            "You sent an attachment.",
+        ));
+    }
+    msgs.push(m("Joy", "Jul 09, 2025 9:00 am", "see you soon (edited)"));
+    let (lib, id) = chat(tmp.path(), "joy_111", "Joy", &msgs);
+
+    let o = stats::overview(lib.conn(), &whole(id)).unwrap();
+    assert_eq!(o.total.messages, 9);
+    assert_eq!(o.total.text_messages, 1);
+    assert_eq!(o.total.words, 3);
+
+    let w = stats::words(lib.conn(), &whole(id), &Default::default()).unwrap();
+    assert!(w.phrases.is_empty() && w.bigrams.is_empty());
+    let words: Vec<&str> = w.top_words.iter().map(|c| c.word.as_str()).collect();
+    assert_eq!(words, vec!["see", "soon"]);
+}

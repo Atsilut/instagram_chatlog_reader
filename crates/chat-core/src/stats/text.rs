@@ -22,6 +22,25 @@ pub(crate) struct TextMeasure {
     pub words: u32,
 }
 
+/// Instagram adds this after the text of an edited message.
+const EDITED_MARKER: &str = "(edited)";
+
+/// What a person wrote, without text Instagram generates: `None` for "You sent an
+/// attachment." and "{name} sent an attachment.", and edited messages lose their
+/// "(edited)" marker.
+pub(crate) fn written(text: String) -> Option<String> {
+    if crate::parse::is_attachment_placeholder(&text) {
+        return None;
+    }
+    match text.trim_end().strip_suffix(EDITED_MARKER) {
+        Some(rest) => {
+            let rest = rest.trim_end();
+            (!rest.is_empty()).then(|| rest.to_owned())
+        }
+        None => Some(text),
+    }
+}
+
 /// Byte ranges of the URLs in `text`, without surrounding brackets or punctuation.
 fn url_ranges(text: &str) -> impl Iterator<Item = Range<usize>> + '_ {
     text.split_whitespace().filter_map(move |token| {
@@ -315,6 +334,20 @@ mod tests {
             measured("see https://example.com/x"),
             TextMeasure { chars: 3, words: 1 }
         );
+    }
+
+    #[test]
+    fn generated_text_is_not_written_text() {
+        let w = |t: &str| written(t.to_owned());
+        assert_eq!(w("You sent an attachment."), None);
+        assert_eq!(w("Joy Kim sent an attachment."), None);
+        assert_eq!(w("see you then (edited)"), Some("see you then".to_owned()));
+        assert_eq!(w("(edited)"), None);
+        assert_eq!(
+            w("I sent an attachment, see?"),
+            Some("I sent an attachment, see?".to_owned())
+        );
+        assert_eq!(w("edited it"), Some("edited it".to_owned()));
     }
 
     #[test]
