@@ -6,10 +6,18 @@
 //! Times are wall-clock minutes as printed in the export, so hours and weekdays are
 //! used exactly as stored.
 
+mod calendar;
+mod overview;
+mod scan;
+mod text;
+
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
-use crate::Result;
+use crate::{query, Result};
+
+pub use overview::{overview, Bucket, MonthCount, Overview, PersonTotals, Totals};
+pub use scan::MediaCounts;
 
 const DEFAULT_SESSION_GAP_MIN: i64 = 30;
 const MAX_SESSION_GAP_MIN: i64 = 24 * 60;
@@ -78,9 +86,34 @@ pub fn bounds(conn: &Connection, thread_id: i64) -> Result<Option<Bounds>> {
     })
 }
 
+/// Participant ids a result reports on, in `query::participants` order: the selected
+/// people, or everyone in the chat. People without messages are included.
+fn people(conn: &Connection, filter: &StatsFilter) -> Result<Vec<i64>> {
+    Ok(query::participants(conn, filter.thread_id)?
+        .into_iter()
+        .map(|p| p.id)
+        .filter(|&id| filter.selects(id))
+        .collect())
+}
+
+/// `a / b`, or 0 when `b` is 0, so results never contain NaN.
+fn ratio(a: i64, b: i64) -> f64 {
+    if b == 0 {
+        0.0
+    } else {
+        a as f64 / b as f64
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ratio_never_divides_by_zero() {
+        assert_eq!(ratio(3, 0), 0.0);
+        assert_eq!(ratio(3, 2), 1.5);
+    }
 
     #[test]
     fn session_gap_is_clamped() {
