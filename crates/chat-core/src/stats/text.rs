@@ -9,7 +9,7 @@ use std::ops::Range;
 use unicode_normalization::UnicodeNormalization;
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::lexicon;
+use super::lexicon::{self, Laugh};
 
 const URL_PREFIXES: [&str; 3] = ["http://", "https://", "www."];
 const URL_LEAD: &[char] = &['(', '<', '[', '"', '\''];
@@ -208,11 +208,18 @@ fn script(c: char) -> Script {
 
 /// Words of text that already had its URLs stripped, in order. Words are cut again
 /// where the script changes, so "진짜ㅋㅋㅋ" is "진짜" and "ㅋㅋ"; words without a
-/// letter, such as numbers, are left out.
+/// letter, such as numbers, are left out. Curly apostrophes become straight ones, so
+/// "don’t" and "don't" are one word.
 pub(crate) fn tokens(text: &str) -> Vec<Token> {
     let mut out = Vec::new();
     for word in text.unicode_words() {
-        let word: String = word.nfc().collect();
+        let word: String = word
+            .nfc()
+            .map(|c| match c {
+                '\u{2018}' | '\u{2019}' | '\u{02BC}' => '\'',
+                c => c,
+            })
+            .collect();
         for part in split_scripts(&word) {
             if let Some(t) = token(part) {
                 out.push(t);
@@ -251,8 +258,15 @@ fn token(raw: &str) -> Option<Token> {
     let lower = raw.to_lowercase();
     let squeezed = squeeze(&lower);
     let stretched = squeezed.len() != lower.len();
+    // Every length of haha, hehe, lol and lmao is one word, as ㅋㅋ already is.
+    let word = match lexicon::laugh_pattern(&squeezed) {
+        Some(laugh @ (Laugh::Haha | Laugh::Hehe | Laugh::Lol | Laugh::Lmao)) => {
+            laugh.label().to_owned()
+        }
+        _ => strip_particle(&squeezed).to_owned(),
+    };
     Some(Token {
-        word: strip_particle(&squeezed).to_owned(),
+        word,
         raw: raw.to_owned(),
         stretched,
     })
@@ -374,8 +388,20 @@ mod tests {
     }
 
     #[test]
+    fn laughs_of_any_length_are_one_word() {
+        assert_eq!(
+            words("haha hahahahaha HAHHAHAHA ahaha hehehe lolol lmaooo lmfao"),
+            vec!["haha", "haha", "haha", "haha", "hehe", "lol", "lmao", "lmao"]
+        );
+        // The written spelling is kept for the laughter breakdown.
+        assert_eq!(tokens("hahahaha")[0].raw, "hahahaha");
+        assert_eq!(words("aha hah hello"), vec!["aha", "hah", "hello"]);
+    }
+
+    #[test]
     fn latin_words_keep_accents_and_apostrophes() {
         assert_eq!(words("Café CAFÉ don't"), vec!["café", "café", "don't"]);
+        assert_eq!(words("I’m DON’T"), vec!["i'm", "don't"]);
         // A decomposed é is composed first, so both spellings are one word.
         assert_eq!(words("cafe\u{301}"), vec!["café"]);
     }

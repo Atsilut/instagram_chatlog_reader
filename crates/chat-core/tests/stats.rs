@@ -568,7 +568,7 @@ fn categories_count_laughter_and_korean_words() {
         .iter()
         .map(|t| t.word.as_str())
         .collect();
-    assert_eq!(laughs, vec!["hahaha", "lol", "ㅋㅋ"]);
+    assert_eq!(laughs, vec!["haha", "lol", "ㅋㅋ"]);
 }
 
 #[test]

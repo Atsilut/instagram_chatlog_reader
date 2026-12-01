@@ -167,6 +167,17 @@ pub(crate) fn categories(word: &str) -> impl Iterator<Item = Category> {
 /// The kind of laugh a counted word is, if it is one. Repeated units are matched by
 /// pattern, so "hahahah", "ㅋㅋㅋㅋ" and "ㅋㅎㅋ" need no list entry.
 pub(crate) fn laugh_kind(word: &str) -> Option<Laugh> {
+    laugh_pattern(word).or_else(|| {
+        category_words()
+            .get(word)
+            .is_some_and(|c| c.contains(&Category::Laughter))
+            .then_some(Laugh::Other)
+    })
+}
+
+/// A laugh written as repeated units. Unlike [`laugh_kind`] this reads no word list,
+/// so the tokenizer can use it while the lists are being loaded.
+pub(crate) fn laugh_pattern(word: &str) -> Option<Laugh> {
     let only = |set: &[char]| word.chars().all(|c| set.contains(&c));
     let has = |c: char| word.contains(c);
     let len = word.chars().count();
@@ -195,10 +206,7 @@ pub(crate) fn laugh_kind(word: &str) -> Option<Laugh> {
     if word.starts_with("lmao") || word.starts_with("lmfao") {
         return Some(Laugh::Lmao);
     }
-    category_words()
-        .get(word)
-        .is_some_and(|c| c.contains(&Category::Laughter))
-        .then_some(Laugh::Other)
+    None
 }
 
 /// The words left out of word rankings: the built-in English and Korean lists with the
@@ -243,6 +251,7 @@ mod tests {
     fn stop_words_are_compared_in_counted_form() {
         let stop = StopWords::new(&StatsOptions::default());
         assert!(stop.contains("the") && stop.contains("그냥") && stop.contains("ㅠㅠ"));
+        assert!(stop.contains("can't") && stop.contains("didn't"));
         assert!(!stop.contains("pizza") && !stop.contains("진짜"));
     }
 
