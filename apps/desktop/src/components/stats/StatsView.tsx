@@ -5,6 +5,7 @@ import { useApi, type StatsBounds, type ThreadSummary } from "../../api";
 import { threadTitle } from "../../lib/format";
 import { useDisplaySettings } from "../../lib/settings";
 import { getStatsSettings, SESSION_GAP_MAX, SESSION_GAP_MIN, setStatsSettings, useStatsSettings } from "../../lib/statsSettings";
+import { ActivityTab } from "./ActivityTab";
 import type { TabContext } from "./common";
 import { FilterBar } from "./FilterBar";
 import { MessagesTab } from "./MessagesTab";
@@ -113,6 +114,8 @@ export function StatsView({ thread, onBack, onOpenMessage }: Props) {
           <OverviewTab ctx={ctx} />
         ) : tab === "messages" ? (
           <MessagesTab ctx={ctx} />
+        ) : tab === "activity" ? (
+          <ActivityTab ctx={ctx} />
         ) : (
           <ComingSoon />
         )}

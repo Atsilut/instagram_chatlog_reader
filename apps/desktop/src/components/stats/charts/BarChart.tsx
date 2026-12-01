@@ -21,6 +21,8 @@ interface Props {
   series: BarSeries[];
   height?: number;
   format?: (value: number) => string;
+  /** Pixels each axis label needs; labels are skipped so they don't overlap. */
+  labelWidth?: number;
   onSelect?: (index: number) => void;
 }
 
@@ -29,10 +31,9 @@ export const TOTAL_FILL = "fill-indigo-500 dark:fill-indigo-400";
 const LEFT = 36;
 const BOTTOM = 18;
 const TOP = 6;
-const MIN_LABEL_GAP = 30;
 
 /** Grouped vertical bars: one group per label, one bar per series. */
-export function BarChart({ groups, series, height = 160, format = compact, onSelect }: Props) {
+export function BarChart({ groups, series, height = 160, format = compact, labelWidth = 34, onSelect }: Props) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const max = Math.max(1, ...groups.flatMap((g) => g.values));
   const plotW = Math.max(0, width - LEFT);
@@ -40,7 +41,7 @@ export function BarChart({ groups, series, height = 160, format = compact, onSel
   const slot = groups.length ? plotW / groups.length : 0;
   const pad = Math.min(slot * 0.2, 6);
   const barW = Math.max(1, (slot - pad * 2) / Math.max(1, series.length));
-  const labelEvery = Math.max(1, Math.ceil(MIN_LABEL_GAP / Math.max(slot, 1)));
+  const labelEvery = Math.max(1, Math.ceil(labelWidth / Math.max(slot, 1)));
   const y = (v: number) => TOP + plotH - (v / max) * plotH;
 
   return (
