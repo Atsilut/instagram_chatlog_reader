@@ -10,6 +10,10 @@ export interface LineSeries {
   values: number[];
   /** Tailwind stroke class, for example from `seriesStroke`. */
   stroke: string;
+  /** Matching fill class for the hover dot, for example from `seriesFill`. */
+  fill?: string;
+  /** Matching text class for the hover readout, for example from `seriesText`. */
+  text?: string;
 }
 
 interface Props {
@@ -19,6 +23,8 @@ interface Props {
   label: (index: number) => string;
   /** Thinner lines drawn over `values`, which then becomes a thick neutral total line. */
   lines?: LineSeries[];
+  /** What the thick line is called in the hover readout when `lines` are drawn. */
+  totalName?: string;
   height?: number;
   format?: (value: number) => string;
   onSelect?: (index: number) => void;
@@ -30,10 +36,11 @@ const TOP = 18;
 const TICKS = 6;
 
 /** A filled line over time; hovering shows the nearest value. */
-export function LineChart({ values, label, lines = [], height = 180, format = compact, onSelect }: Props) {
+export function LineChart({ values, label, lines = [], totalName = "Total", height = 180, format = compact, onSelect }: Props) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
-  const max = Math.max(1, ...values, ...lines.flatMap((l) => l.values));
+  const peak = Math.max(0, ...values, ...lines.flatMap((l) => l.values));
+  const max = peak > 0 ? peak : 1;
   const plotW = Math.max(0, width - LEFT);
   const plotH = height - BOTTOM - TOP;
   const step = values.length > 1 ? plotW / (values.length - 1) : 0;
@@ -46,8 +53,6 @@ export function LineChart({ values, label, lines = [], height = 180, format = co
   const ticks =
     tickCount < 2 ? (values.length ? [0] : []) : [...new Set(Array.from({ length: tickCount }, (_, k) => Math.round((k * (values.length - 1)) / (tickCount - 1))))];
   const split = lines.length > 0;
-  const hoverText = (i: number) =>
-    split ? `${label(i)}: ${format(values[i])} (${lines.map((l) => `${l.name} ${format(l.values[i] ?? 0)}`).join(" · ")})` : `${label(i)}: ${format(values[i])}`;
 
   const indexAt = (clientX: number, rect: DOMRect) => {
     if (values.length < 2) return values.length ? 0 : null;
@@ -93,13 +98,37 @@ export function LineChart({ values, label, lines = [], height = 180, format = co
           {hover !== null && (
             <g pointerEvents="none">
               <line x1={x(hover)} x2={x(hover)} y1={TOP} y2={TOP + plotH} className="stroke-zinc-400 dark:stroke-zinc-600" strokeDasharray="2 2" />
+              {lines.map((l) => (
+                <circle key={l.name} cx={x(hover)} cy={y(l.values[hover] ?? 0)} r={2.5} className={l.fill ?? "fill-zinc-500"} />
+              ))}
               <circle cx={x(hover)} cy={y(values[hover])} r={3} className={split ? "fill-zinc-700 dark:fill-zinc-200" : "fill-indigo-500 dark:fill-indigo-400"} />
-              <text x={width} y={11} textAnchor="end" className="fill-zinc-700 text-[11px] font-medium dark:fill-zinc-200">
-                {hoverText(hover)}
-              </text>
+              {!split && (
+                <text x={width} y={11} textAnchor="end" className="fill-zinc-700 text-[11px] font-medium dark:fill-zinc-200">
+                  {`${label(hover)}: ${format(values[hover])}`}
+                </text>
+              )}
             </g>
           )}
         </svg>
+      )}
+      {split && (
+        <div className="mt-1 flex min-h-4 flex-wrap items-baseline gap-x-3 text-xs tabular-nums text-zinc-500">
+          {hover === null ? (
+            <span>Hover over the chart to read each value.</span>
+          ) : (
+            <>
+              <span className="font-medium text-zinc-700 dark:text-zinc-200">{label(hover)}</span>
+              <span>
+                {totalName} {format(values[hover])}
+              </span>
+              {lines.map((l) => (
+                <span key={l.name} className={l.text}>
+                  {l.name} {format(l.values[hover] ?? 0)}
+                </span>
+              ))}
+            </>
+          )}
+        </div>
       )}
     </div>
   );

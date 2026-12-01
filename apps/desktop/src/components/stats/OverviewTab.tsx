@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { OverviewStats } from "../../api";
-import { avatarColor, formatDayNumber, formatMonthIndex, seriesStroke } from "../../lib/format";
+import { avatarColor, formatDayNumber, formatMonthIndex, seriesFill, seriesStroke, seriesText } from "../../lib/format";
 import { Legend } from "./charts/BarChart";
 import { ChartCard, StatCard } from "./charts/StatCard";
 import { LineChart } from "./charts/LineChart";
@@ -69,7 +69,13 @@ function Overview({ o, ctx }: { o: OverviewStats; ctx: TabContext }) {
             values={o.months.map((m) => m.total)}
             lines={
               o.people.length > 1
-                ? o.people.map((p, i) => ({ name: nameOf(ctx.thread, p.participantId), values: o.months.map((m) => m.byPerson[i] ?? 0), stroke: seriesStroke(p.participantId) }))
+                ? o.people.map((p, i) => ({
+                    name: nameOf(ctx.thread, p.participantId),
+                    values: o.months.map((m) => m.byPerson[i] ?? 0),
+                    stroke: seriesStroke(p.participantId),
+                    fill: seriesFill(p.participantId),
+                    text: seriesText(p.participantId),
+                  }))
                 : []
             }
             label={(i) => formatMonthIndex(o.months[i].month)}

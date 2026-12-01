@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { ComparisonStats, PersonComparison } from "../../api";
-import { avatarColor, formatDuration, formatHour, seriesFill, seriesStroke } from "../../lib/format";
+import { avatarColor, formatDuration, formatHour, seriesFill, seriesStroke, seriesText } from "../../lib/format";
 import { BarChart, Legend, type BarSeries } from "./charts/BarChart";
 import { LineChart } from "./charts/LineChart";
 import { ChartCard } from "./charts/StatCard";
@@ -104,10 +104,17 @@ function Compare({ c, ctx }: { c: ComparisonStats; ctx: TabContext }) {
         <LineChart
           values={everyone}
           label={formatHour}
-          lines={c.people.map((p, i) => ({ name: name(p.participantId), values: c.hourlyShare[i], stroke: seriesStroke(p.participantId) }))}
+          lines={c.people.map((p, i) => ({
+            name: name(p.participantId),
+            values: c.hourlyShare[i],
+            stroke: seriesStroke(p.participantId),
+            fill: seriesFill(p.participantId),
+            text: seriesText(p.participantId),
+          }))}
+          totalName="Everyone"
           format={(v) => percent(v)}
         />
-        {legend}
+        <Legend items={[{ name: "Everyone", color: "bg-zinc-700 dark:bg-zinc-200" }, ...c.people.map((p) => ({ name: name(p.participantId), color: avatarColor(p.participantId) }))]} />
       </ChartCard>
 
       <ChartCard title="Habits per person" note={per ? "counts per 1,000 of each person's messages" : undefined}>
