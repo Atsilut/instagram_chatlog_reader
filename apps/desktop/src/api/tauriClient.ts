@@ -10,6 +10,7 @@ import type {
   ActivityStats,
   DeepDone,
   DeepProgress,
+  EmojiStats,
   ImportFinished,
   ImportProgress,
   IndexProgress,
@@ -27,6 +28,8 @@ import type {
   StatsFilter,
   StatsOptions,
   ThreadSummary,
+  WordStats,
+  WordTimeline,
 } from "./types";
 
 export class TauriClient implements ApiClient {
@@ -135,6 +138,18 @@ export class TauriClient implements ApiClient {
 
   statsActivity(filter: StatsFilter, options: StatsOptions): Promise<ActivityStats> {
     return invoke("stats_activity", { filter, options });
+  }
+
+  statsWords(filter: StatsFilter, options: StatsOptions): Promise<WordStats> {
+    return invoke("stats_words", { filter, options });
+  }
+
+  statsEmoji(filter: StatsFilter): Promise<EmojiStats> {
+    return invoke("stats_emoji", { filter });
+  }
+
+  statsWordTimeline(filter: StatsFilter, query: string): Promise<WordTimeline> {
+    return invoke("stats_word_timeline", { filter, query });
   }
 
   mediaUrl(storePath: string): string {

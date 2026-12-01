@@ -10,7 +10,10 @@ use chat_core::library::{LibraryStats, DB_FILE, SEARCH_INDEX_DIR};
 use chat_core::query::{self, HitView, MessageView, ParticipantInfo, ThreadSummary, Window};
 use chat_core::search::deep::{deep_search, sort_hits, DeepHit, DeepProgress};
 use chat_core::search::{Filters, IndexProgress, SearchIndex, SearchQuery, SortOrder};
-use chat_core::stats::{self, Activity, Bounds, Overview, StatsFilter, StatsOptions};
+use chat_core::stats::{
+    self, Activity, Bounds, EmojiStats, Overview, StatsFilter, StatsOptions, WordStats,
+    WordTimeline,
+};
 use chat_core::Library;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -367,6 +370,38 @@ async fn stats_activity(
     .await
 }
 
+#[tauri::command]
+async fn stats_words(
+    state: State<'_, AppState>,
+    filter: StatsFilter,
+    options: StatsOptions,
+) -> CmdResult<WordStats> {
+    on_stats_thread(&state.root, move |db| {
+        stats::words(&chat_core::db::open(db)?, &filter, &options)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn stats_emoji(state: State<'_, AppState>, filter: StatsFilter) -> CmdResult<EmojiStats> {
+    on_stats_thread(&state.root, move |db| {
+        stats::emoji(&chat_core::db::open(db)?, &filter)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn stats_word_timeline(
+    state: State<'_, AppState>,
+    filter: StatsFilter,
+    query: String,
+) -> CmdResult<WordTimeline> {
+    on_stats_thread(&state.root, move |db| {
+        stats::word_timeline(&chat_core::db::open(db)?, &filter, &query)
+    })
+    .await
+}
+
 /// Indexes queued messages on a background thread unless the indexer already runs.
 fn spawn_indexing(app: &AppHandle) {
     let state = app.state::<AppState>();
@@ -502,7 +537,10 @@ pub fn run() {
             cancel_import,
             stats_bounds,
             stats_overview,
-            stats_activity
+            stats_activity,
+            stats_words,
+            stats_emoji,
+            stats_word_timeline
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
