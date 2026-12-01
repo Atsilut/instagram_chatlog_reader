@@ -8,12 +8,12 @@
 
 mod activity;
 mod calendar;
-#[allow(dead_code)]
 mod lexicon;
 mod overview;
 mod scan;
 mod sessions;
 mod text;
+mod words;
 
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -29,6 +29,10 @@ pub use activity::{
 pub use overview::{overview, Bucket, MonthCount, Overview, PersonTotals, Totals};
 pub use scan::MediaCounts;
 pub use sessions::{Gap, SessionInfo, SessionStats};
+pub use words::{
+    word_timeline, words, Capitalization, CategoryCount, Distinctive, PersonWords, RepeatRecord,
+    Term, WordCount, WordRecord, WordStats, WordTimeline,
+};
 
 const DEFAULT_SESSION_GAP_MIN: i64 = 30;
 const MAX_SESSION_GAP_MIN: i64 = 24 * 60;

@@ -66,6 +66,40 @@ pub(crate) fn measure(text: &str) -> TextMeasure {
     }
 }
 
+/// A message counts as all caps with at least this many cased letters.
+const MIN_CAPS_LETTERS: usize = 3;
+
+/// How a message uses capital letters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Case {
+    Lower,
+    /// The first cased letter is a capital and some later ones are not.
+    Capitalized,
+    /// Every cased letter is a capital.
+    Upper,
+    Mixed,
+}
+
+/// The case pattern of `text`, or `None` when it has no cased letters (Korean, emoji).
+/// Short all-capital text such as "OK" counts as capitalized, not shouting.
+pub(crate) fn letter_case(text: &str) -> Option<Case> {
+    let mut cased = text
+        .chars()
+        .filter(|c| c.is_uppercase() || c.is_lowercase());
+    let first_upper = cased.next()?.is_uppercase();
+    let (mut letters, mut upper) = (1, usize::from(first_upper));
+    for c in cased {
+        letters += 1;
+        upper += usize::from(c.is_uppercase());
+    }
+    Some(match (first_upper, upper) {
+        (_, 0) => Case::Lower,
+        _ if upper == letters && letters >= MIN_CAPS_LETTERS => Case::Upper,
+        (true, _) => Case::Capitalized,
+        (false, _) => Case::Mixed,
+    })
+}
+
 /// Korean particles and endings, longest first so "에서도" wins over "도".
 const KO_PARTICLES: [&str; 47] = [
     "에서는",
@@ -281,6 +315,16 @@ mod tests {
             measured("see https://example.com/x"),
             TextMeasure { chars: 3, words: 1 }
         );
+    }
+
+    #[test]
+    fn classifies_letter_case() {
+        assert_eq!(letter_case("hello there"), Some(Case::Lower));
+        assert_eq!(letter_case("Hello there"), Some(Case::Capitalized));
+        assert_eq!(letter_case("OK"), Some(Case::Capitalized));
+        assert_eq!(letter_case("STOP IT 😡"), Some(Case::Upper));
+        assert_eq!(letter_case("iPhone"), Some(Case::Mixed));
+        assert_eq!(letter_case("안녕 ㅋㅋ 123"), None);
     }
 
     fn words(text: &str) -> Vec<String> {

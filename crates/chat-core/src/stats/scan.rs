@@ -81,6 +81,8 @@ impl MediaCounts {
 pub(crate) enum Detail {
     /// Sender and time only: text, media and links are left empty.
     Time,
+    /// Also the text; media are left empty and links count only URLs in the text.
+    Text,
     Full,
 }
 
@@ -124,6 +126,7 @@ pub(crate) fn for_each(
     let (lo, hi) = filter.sort_key_range();
     let details = match detail {
         Detail::Time => "NULL, NULL, NULL",
+        Detail::Text => "m.text, NULL, NULL",
         Detail::Full => {
             "m.text,
              (SELECT group_concat(p.type) FROM message_parts p WHERE p.message_id = m.id),

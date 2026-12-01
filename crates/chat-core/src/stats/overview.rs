@@ -157,6 +157,27 @@ fn empty_buckets(buckets: &[(u32, Option<u32>)], people: usize) -> Vec<Bucket> {
         .collect()
 }
 
+/// Every month from the first to the last key of `months`, with `people` zeros for
+/// months that have no entry.
+pub(crate) fn dense_months(months: BTreeMap<i32, Vec<i64>>, people: usize) -> Vec<MonthCount> {
+    match (months.keys().next(), months.keys().next_back()) {
+        (Some(&lo), Some(&hi)) => (lo..=hi)
+            .map(|month| {
+                let by_person = months
+                    .get(&month)
+                    .cloned()
+                    .unwrap_or_else(|| vec![0; people]);
+                MonthCount {
+                    month,
+                    total: by_person.iter().sum(),
+                    by_person,
+                }
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 pub fn overview(conn: &Connection, filter: &StatsFilter) -> Result<Overview> {
     let people = people(conn, filter)?;
     let n = people.len();
@@ -227,19 +248,7 @@ pub fn overview(conn: &Connection, filter: &StatsFilter) -> Result<Overview> {
         (Some(a), Some(b)) => day_of(b) - day_of(a) + 1,
         _ => 0,
     };
-    let months: Vec<MonthCount> = match (months.keys().next(), months.keys().next_back()) {
-        (Some(&lo), Some(&hi)) => (lo..=hi)
-            .map(|month| {
-                let by_person = months.get(&month).cloned().unwrap_or_else(|| vec![0; n]);
-                MonthCount {
-                    month,
-                    total: by_person.iter().sum(),
-                    by_person,
-                }
-            })
-            .collect(),
-        _ => Vec::new(),
-    };
+    let months = dense_months(months, n);
 
     Ok(Overview {
         total: total.totals(span_days, months.len()),
