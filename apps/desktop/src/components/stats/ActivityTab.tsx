@@ -12,7 +12,7 @@ import { nameOf, num, percent, TabBody, type TabContext } from "./common";
 import { statsKey, useStats } from "./useStats";
 
 export function ActivityTab({ ctx }: { ctx: TabContext }) {
-  const result = useStats<ActivityStats>(ctx.cache, statsKey("activity", ctx.filter, ctx.options), () => ctx.api.statsActivity(ctx.filter, ctx.options));
+  const result = useStats<ActivityStats>(ctx.cache, statsKey("activity", ctx.filter, ctx.options.sessionGapMin), () => ctx.api.statsActivity(ctx.filter, ctx.options));
   return (
     <TabBody result={result} isEmpty={(a) => a.days.length === 0}>
       {(a) => <Activity a={a} ctx={ctx} />}
