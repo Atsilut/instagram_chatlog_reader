@@ -6,6 +6,7 @@ import { ComparisonTable } from "./ComparisonTable";
 import { Segmented } from "./WordsTab";
 import type { TabContext } from "./common";
 import { PeriodPicker } from "./PeriodPicker";
+import { SessionCompare } from "./SessionCompare";
 import { periodBefore, periodLabel, periodRange, type Period } from "./period";
 import { statsKey, useStats } from "./useStats";
 
@@ -17,7 +18,7 @@ interface Props {
   periodA: Period;
 }
 
-/** Compare two periods or two conversations (conversations land in the next commit). */
+/** Compare two periods or two conversations side by side. */
 export function CompareTab({ ctx, bounds, periodA }: Props) {
   const [mode, setMode] = useState<Mode>("periods");
   const [periodB, setPeriodB] = useState<Period>(() => periodBefore(periodA, bounds));
@@ -39,7 +40,7 @@ export function CompareTab({ ctx, bounds, periodA }: Props) {
       {mode === "periods" ? (
         <PeriodsCompare ctx={ctx} bounds={bounds} periodA={periodA} periodB={periodB} onPeriodB={setPeriodB} />
       ) : (
-        <p className="py-16 text-center text-sm text-zinc-500">Conversation comparison is coming next.</p>
+        <SessionCompare ctx={ctx} />
       )}
     </div>
   );
