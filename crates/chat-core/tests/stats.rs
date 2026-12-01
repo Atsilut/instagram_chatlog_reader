@@ -943,3 +943,98 @@ fn records_pick_the_earliest_extremes() {
     assert_eq!(r.most_media_day, None);
     assert_eq!(r.most_messages_day.unwrap().value, 2);
 }
+
+/// The texts of messages listed by a drill-down, in order.
+fn drilled(lib: &Library, filter: &stats::StatsFilter, q: stats::DrillQuery) -> Vec<String> {
+    let ids = stats::drill(lib.conn(), filter, &q).unwrap();
+    query::messages_by_ids(lib.conn(), &ids)
+        .unwrap()
+        .into_iter()
+        .map(|h| h.message.text.unwrap_or_default())
+        .collect()
+}
+
+#[test]
+fn drill_lists_the_messages_of_a_day_hour_weekday_month_or_year() {
+    use stats::DrillQuery as Q;
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, id) = chat(
+        tmp.path(),
+        "joy_111",
+        "Joy",
+        &[
+            m("Joy", "Jun 30, 2025 11:00 pm", "june"),
+            m(ME, "Jul 01, 2025 9:00 am", "a"),
+            m("Joy", "Jul 01, 2025 9:20 am", "b"),
+            m(ME, "Jul 01, 2025 2:00 pm", "c"),
+            m("Joy", "Jul 08, 2025 9:05 am", "d"),
+            m(ME, "Jul 09, 2025 9:00 am", "e"),
+            m("Joy", "Jan 02, 2026 9:00 am", "f"),
+        ],
+    );
+    let all = whole(id);
+    let jul_1 = minute(2025, 7, 1, 0, 0) / 1440;
+    let tuesday = 2;
+
+    assert_eq!(drilled(&lib, &all, Q::Day { day: jul_1 }), ["a", "b", "c"]);
+    let joy_only = stats::StatsFilter {
+        participant_ids: vec![person(&lib, id, "Joy")],
+        ..whole(id)
+    };
+    assert_eq!(drilled(&lib, &joy_only, Q::Day { day: jul_1 }), ["b"]);
+
+    let nine = |weekday| Q::Hour { hour: 9, weekday };
+    assert_eq!(drilled(&lib, &all, nine(None)), ["a", "b", "d", "e", "f"]);
+    assert_eq!(drilled(&lib, &all, nine(Some(tuesday))), ["a", "b", "d"]);
+    assert_eq!(
+        drilled(&lib, &all, Q::Weekday { weekday: tuesday }),
+        ["a", "b", "c", "d"]
+    );
+
+    let july = Q::Month {
+        month: 2025 * 12 + 6,
+    };
+    assert_eq!(drilled(&lib, &all, july.clone()), ["a", "b", "c", "d", "e"]);
+    assert_eq!(
+        drilled(
+            &lib,
+            &all,
+            Q::Month {
+                month: 2025 * 12 + 5
+            }
+        ),
+        ["june"]
+    );
+    assert_eq!(drilled(&lib, &all, Q::Year { year: 2025 }).len(), 6);
+    assert_eq!(drilled(&lib, &all, Q::Year { year: 2026 }), ["f"]);
+
+    let first_day = stats::StatsFilter {
+        to_minute: Some(minute(2025, 7, 1, 23, 59)),
+        ..whole(id)
+    };
+    assert_eq!(drilled(&lib, &first_day, july), ["a", "b", "c"]);
+}
+
+#[test]
+fn drill_lists_a_conversation_session() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, id) = chat(
+        tmp.path(),
+        "joy_111",
+        "Joy",
+        &[
+            m("Joy", "Jul 01, 2025 9:00 am", "a"),
+            m(ME, "Jul 01, 2025 9:10 am", "b"),
+            m("Joy", "Jul 01, 2025 9:20 am", "c"),
+            m(ME, "Jul 01, 2025 11:00 am", "d"),
+        ],
+    );
+    let longest = activity(&lib, &whole(id), 30).sessions.longest.unwrap();
+    let q = stats::DrillQuery::Session {
+        first_sort_key: longest.first_sort_key,
+        last_sort_key: longest.last_sort_key,
+    };
+    let texts = drilled(&lib, &whole(id), q);
+    assert_eq!(texts, ["a", "b", "c"]);
+    assert_eq!(texts.len() as i64, longest.messages);
+}
