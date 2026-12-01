@@ -23,6 +23,7 @@ import {
 import { ActivityTab } from "./ActivityTab";
 import type { TabContext } from "./common";
 import { FilterBar } from "./FilterBar";
+import { InteractionsTab } from "./InteractionsTab";
 import { MessagesTab } from "./MessagesTab";
 import { OverviewTab } from "./OverviewTab";
 import { periodRange, type Period } from "./period";
@@ -144,6 +145,8 @@ export function StatsView({ thread, onBack, onOpenMessage }: Props) {
           <WordsTab ctx={ctx} />
         ) : tab === "activity" ? (
           <ActivityTab ctx={ctx} />
+        ) : tab === "interactions" ? (
+          <InteractionsTab ctx={ctx} />
         ) : (
           <ComingSoon />
         )}
