@@ -27,6 +27,7 @@ import { InteractionsTab } from "./InteractionsTab";
 import { MessagesTab } from "./MessagesTab";
 import { OverviewTab } from "./OverviewTab";
 import { periodRange, type Period } from "./period";
+import { RecordsTab } from "./RecordsTab";
 import type { StatsCache } from "./useStats";
 import { WordsTab } from "./WordsTab";
 
@@ -148,15 +149,11 @@ export function StatsView({ thread, onBack, onOpenMessage }: Props) {
         ) : tab === "interactions" ? (
           <InteractionsTab ctx={ctx} />
         ) : (
-          <ComingSoon />
+          <RecordsTab ctx={ctx} />
         )}
       </div>
     </section>
   );
-}
-
-function ComingSoon() {
-  return <p className="py-16 text-center text-sm text-zinc-500">Coming soon.</p>;
 }
 
 const REPLY_KIND_LABELS: Record<ReplyKind, string> = {
