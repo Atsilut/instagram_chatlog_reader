@@ -21,14 +21,20 @@ pub(crate) enum Kind {
 
 impl Kind {
     fn parse(s: &str) -> Self {
-        match s {
+        Self::from_name(s).unwrap_or(Self::Text)
+    }
+
+    /// The kind stored under `name`, or `None` for an unknown name.
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "text" => Self::Text,
             "media" => Self::Media,
             "share" => Self::Share,
             "link" => Self::Link,
             "like" => Self::Like,
             "empty" => Self::Empty,
-            _ => Self::Text,
-        }
+            _ => return None,
+        })
     }
 
     /// Whether the message's text is something a person wrote.

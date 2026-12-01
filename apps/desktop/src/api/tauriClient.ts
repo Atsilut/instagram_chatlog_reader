@@ -8,6 +8,7 @@ import { openPath, openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import type { ApiClient, Unlisten } from "./client";
 import type {
   ActivityStats,
+  ComparisonStats,
   DeepDone,
   DeepProgress,
   EmojiStats,
@@ -15,11 +16,13 @@ import type {
   ImportProgress,
   IndexProgress,
   IndexStatus,
+  InteractionStats,
   LibraryInfo,
   MessageView,
   MessageWindow,
   OverviewStats,
   ParticipantInfo,
+  RecordStats,
   SearchFilters,
   SearchOrder,
   SearchQuery,
@@ -150,6 +153,18 @@ export class TauriClient implements ApiClient {
 
   statsWordTimeline(filter: StatsFilter, query: string): Promise<WordTimeline> {
     return invoke("stats_word_timeline", { filter, query });
+  }
+
+  statsInteractions(filter: StatsFilter, options: StatsOptions): Promise<InteractionStats> {
+    return invoke("stats_interactions", { filter, options });
+  }
+
+  statsCompare(filter: StatsFilter, options: StatsOptions): Promise<ComparisonStats> {
+    return invoke("stats_compare", { filter, options });
+  }
+
+  statsRecords(filter: StatsFilter, options: StatsOptions): Promise<RecordStats> {
+    return invoke("stats_records", { filter, options });
   }
 
   mediaUrl(storePath: string): string {

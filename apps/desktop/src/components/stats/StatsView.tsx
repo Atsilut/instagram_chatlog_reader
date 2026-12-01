@@ -8,19 +8,26 @@ import {
   alwaysCountWord,
   getStatsSettings,
   hideWord,
+  REPLY_KINDS,
   resetWord,
+  RESPONSE_MAX_MAX,
+  RESPONSE_MAX_MIN,
   SESSION_GAP_MAX,
   SESSION_GAP_MIN,
+  setReplyKindExcluded,
   setStatsSettings,
   useStatsSettings,
+  type ReplyKind,
   type StatsSettings,
 } from "../../lib/statsSettings";
 import { ActivityTab } from "./ActivityTab";
 import type { TabContext } from "./common";
 import { FilterBar } from "./FilterBar";
+import { InteractionsTab } from "./InteractionsTab";
 import { MessagesTab } from "./MessagesTab";
 import { OverviewTab } from "./OverviewTab";
 import { periodRange, type Period } from "./period";
+import { RecordsTab } from "./RecordsTab";
 import type { StatsCache } from "./useStats";
 import { WordsTab } from "./WordsTab";
 
@@ -60,8 +67,14 @@ export function StatsView({ thread, onBack, onOpenMessage }: Props) {
     [thread.id, fromMinute, toMinute, everyone, selected],
   );
   const options = useMemo(
-    () => ({ sessionGapMin: settings.sessionGapMin, extraStopWords: settings.extraStopWords, removedStopWords: settings.removedStopWords }),
-    [settings.sessionGapMin, settings.extraStopWords, settings.removedStopWords],
+    () => ({
+      sessionGapMin: settings.sessionGapMin,
+      extraStopWords: settings.extraStopWords,
+      removedStopWords: settings.removedStopWords,
+      responseMaxMin: settings.responseMaxMin,
+      responseExcludeKinds: settings.responseExcludeKinds,
+    }),
+    [settings.sessionGapMin, settings.extraStopWords, settings.removedStopWords, settings.responseMaxMin, settings.responseExcludeKinds],
   );
   const ctx: TabContext = {
     api,
@@ -133,26 +146,53 @@ export function StatsView({ thread, onBack, onOpenMessage }: Props) {
           <WordsTab ctx={ctx} />
         ) : tab === "activity" ? (
           <ActivityTab ctx={ctx} />
+        ) : tab === "interactions" ? (
+          <InteractionsTab ctx={ctx} />
         ) : (
-          <ComingSoon />
+          <RecordsTab ctx={ctx} />
         )}
       </div>
     </section>
   );
 }
 
-function ComingSoon() {
-  return <p className="py-16 text-center text-sm text-zinc-500">Coming soon.</p>;
+const REPLY_KIND_LABELS: Record<ReplyKind, string> = {
+  like: "Likes",
+  media: "Photos and videos",
+  share: "Shared posts",
+  link: "Links",
+};
+
+/** A number of minutes saved on blur or Enter; `read` gives the value as stored. */
+function MinutesField({ label, value, min, max, onCommit, read }: { label: string; value: number; min: number; max: number; onCommit: (minutes: number) => void; read: () => number }) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(String(value)), [value]);
+  const commit = () => {
+    onCommit(Number(draft));
+    setDraft(String(read()));
+  };
+  return (
+    <label className="flex items-center justify-between gap-2 font-medium">
+      {label}
+      <input
+        type="number"
+        min={min}
+        max={max}
+        className="w-20 rounded-md bg-zinc-100 px-2 py-1 text-right outline-none focus:ring-2 focus:ring-indigo-500 dark:bg-zinc-800"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => e.key === "Enter" && commit()}
+      />
+    </label>
+  );
 }
 
 function SettingsPopover({ settings }: { settings: StatsSettings }) {
-  const value = settings.sessionGapMin;
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState(String(value));
   const [word, setWord] = useState("");
   const root = useRef<HTMLDivElement>(null);
 
-  useEffect(() => setDraft(String(value)), [value]);
   useEffect(() => {
     if (!open) return;
     const onPointer = (e: MouseEvent) => {
@@ -162,10 +202,6 @@ function SettingsPopover({ settings }: { settings: StatsSettings }) {
     return () => document.removeEventListener("mousedown", onPointer);
   }, [open]);
 
-  const commit = () => {
-    setStatsSettings({ sessionGapMin: Number(draft) });
-    setDraft(String(getStatsSettings().sessionGapMin));
-  };
   const addWord = (add: (w: string) => void) => {
     if (!word.trim()) return;
     add(word);
@@ -184,20 +220,36 @@ function SettingsPopover({ settings }: { settings: StatsSettings }) {
       </button>
       {open && (
         <div className="absolute top-full right-0 z-30 mt-1 w-80 rounded-xl border border-zinc-200 bg-white p-3 text-xs shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
-          <label className="flex items-center justify-between gap-2 font-medium">
-            Session gap (minutes)
-            <input
-              type="number"
-              min={SESSION_GAP_MIN}
-              max={SESSION_GAP_MAX}
-              className="w-20 rounded-md bg-zinc-100 px-2 py-1 text-right outline-none focus:ring-2 focus:ring-indigo-500 dark:bg-zinc-800"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onBlur={commit}
-              onKeyDown={(e) => e.key === "Enter" && commit()}
+          <MinutesField
+            label="Session gap (minutes)"
+            value={settings.sessionGapMin}
+            min={SESSION_GAP_MIN}
+            max={SESSION_GAP_MAX}
+            onCommit={(sessionGapMin) => setStatsSettings({ sessionGapMin })}
+            read={() => getStatsSettings().sessionGapMin}
+          />
+          <p className="mt-2 leading-relaxed text-zinc-500">A silence longer than this starts a new conversation session. Used for sessions, their length, the longest gap and who starts conversations.</p>
+
+          <div className="mt-3 border-t border-zinc-200 pt-3 dark:border-zinc-700">
+            <MinutesField
+              label="Longest reply counted (minutes)"
+              value={settings.responseMaxMin}
+              min={RESPONSE_MAX_MIN}
+              max={RESPONSE_MAX_MAX}
+              onCommit={(responseMaxMin) => setStatsSettings({ responseMaxMin })}
+              read={() => getStatsSettings().responseMaxMin}
             />
-          </label>
-          <p className="mt-2 leading-relaxed text-zinc-500">A silence longer than this starts a new conversation session. Used for sessions, their length and the longest gap.</p>
+            <p className="mt-2 leading-relaxed text-zinc-500">A message answers the one before it when it comes within this time, even after a session gap. Later messages are not counted as replies.</p>
+            <p className="mt-2 font-medium">Leave out of replies</p>
+            <div className="mt-1 grid grid-cols-2 gap-1">
+              {REPLY_KINDS.map((kind) => (
+                <label key={kind} className="flex items-center gap-1.5">
+                  <input type="checkbox" className="accent-indigo-600" checked={settings.responseExcludeKinds.includes(kind)} onChange={(e) => setReplyKindExcluded(kind, e.target.checked)} />
+                  {REPLY_KIND_LABELS[kind]}
+                </label>
+              ))}
+            </div>
+          </div>
 
           <div className="mt-3 border-t border-zinc-200 pt-3 dark:border-zinc-700">
             <p className="font-medium">Stop words</p>

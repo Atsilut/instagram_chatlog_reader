@@ -2,6 +2,7 @@
 
 import type {
   ActivityStats,
+  ComparisonStats,
   DeepDone,
   DeepProgress,
   EmojiStats,
@@ -9,11 +10,13 @@ import type {
   ImportProgress,
   IndexProgress,
   IndexStatus,
+  InteractionStats,
   LibraryInfo,
   MessageView,
   MessageWindow,
   OverviewStats,
   ParticipantInfo,
+  RecordStats,
   SearchFilters,
   SearchOrder,
   SearchQuery,
@@ -73,6 +76,9 @@ export interface ApiClient {
   statsEmoji(filter: StatsFilter): Promise<EmojiStats>;
   /** Monthly uses of a word, or of a phrase of up to six words. */
   statsWordTimeline(filter: StatsFilter, query: string): Promise<WordTimeline>;
+  statsInteractions(filter: StatsFilter, options: StatsOptions): Promise<InteractionStats>;
+  statsCompare(filter: StatsFilter, options: StatsOptions): Promise<ComparisonStats>;
+  statsRecords(filter: StatsFilter, options: StatsOptions): Promise<RecordStats>;
 
   /** URL for a stored media file (`storePath` is relative to the library root). */
   mediaUrl(storePath: string): string;
