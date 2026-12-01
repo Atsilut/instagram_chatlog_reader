@@ -189,6 +189,7 @@ fn group_chat_lists_every_participant() {
 fn activity(lib: &Library, filter: &stats::StatsFilter, gap: i64) -> stats::Activity {
     let options = stats::StatsOptions {
         session_gap_min: gap,
+        ..Default::default()
     };
     stats::activity(lib.conn(), filter, &options).unwrap()
 }

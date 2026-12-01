@@ -8,6 +8,7 @@
 
 mod activity;
 mod calendar;
+#[allow(dead_code)]
 mod lexicon;
 mod overview;
 mod scan;
@@ -18,6 +19,8 @@ use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
 use crate::{query, Result};
+
+pub use lexicon::{Category, Laugh};
 
 pub use activity::{
     activity, Activity, DayBounds, DayMinute, DayPoint, LateNight, Point, Streak, WeekSplit,
@@ -50,12 +53,18 @@ pub struct StatsFilter {
 pub struct StatsOptions {
     /// A silence longer than this starts a new conversation session.
     pub session_gap_min: i64,
+    /// Words left out of word rankings on top of the built-in stop words.
+    pub extra_stop_words: Vec<String>,
+    /// Built-in stop words that should be counted after all.
+    pub removed_stop_words: Vec<String>,
 }
 
 impl Default for StatsOptions {
     fn default() -> Self {
         Self {
             session_gap_min: DEFAULT_SESSION_GAP_MIN,
+            extra_stop_words: Vec::new(),
+            removed_stop_words: Vec::new(),
         }
     }
 }
@@ -125,7 +134,13 @@ mod tests {
 
     #[test]
     fn session_gap_is_clamped() {
-        let gap = |m| StatsOptions { session_gap_min: m }.session_gap();
+        let gap = |m| {
+            StatsOptions {
+                session_gap_min: m,
+                ..Default::default()
+            }
+            .session_gap()
+        };
         assert_eq!(gap(0), 1);
         assert_eq!(gap(30), 30);
         assert_eq!(gap(100_000), 1440);
@@ -135,6 +150,11 @@ mod tests {
     fn options_default_when_fields_are_missing() {
         let o: StatsOptions = serde_json::from_str("{}").unwrap();
         assert_eq!(o.session_gap(), 30);
+        assert!(o.extra_stop_words.is_empty() && o.removed_stop_words.is_empty());
+        let o: StatsOptions =
+            serde_json::from_str(r#"{"extraStopWords":["pizza"],"removedStopWords":["the"]}"#)
+                .unwrap();
+        assert_eq!((o.extra_stop_words.len(), o.session_gap()), (1, 30));
         let f: StatsFilter = serde_json::from_str(r#"{"threadId":3}"#).unwrap();
         assert_eq!(f.thread_id, 3);
         assert!(f.participant_ids.is_empty());
