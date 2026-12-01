@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useApi, type StatsBounds, type ThreadSummary } from "../../api";
 import { threadTitle } from "../../lib/format";
 import { useDisplaySettings } from "../../lib/settings";
 import { getStatsSettings, SESSION_GAP_MAX, SESSION_GAP_MIN, setStatsSettings, useStatsSettings } from "../../lib/statsSettings";
+import type { TabContext } from "./common";
 import { FilterBar } from "./FilterBar";
-import type { Period } from "./period";
+import { MessagesTab } from "./MessagesTab";
+import { OverviewTab } from "./OverviewTab";
+import { periodRange, type Period } from "./period";
+import type { StatsCache } from "./useStats";
 
 const TABS = [
   { id: "overview", label: "Overview" },
@@ -26,7 +30,7 @@ interface Props {
   onOpenMessage: (sortKey: number) => void;
 }
 
-export function StatsView({ thread, onBack }: Props) {
+export function StatsView({ thread, onBack, onOpenMessage }: Props) {
   const api = useApi();
   useDisplaySettings();
   const settings = useStatsSettings();
@@ -35,6 +39,23 @@ export function StatsView({ thread, onBack }: Props) {
   const [selected, setSelected] = useState<number[]>(() => thread.participants.map((p) => p.id));
   const [bounds, setBounds] = useState<StatsBounds | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const cache = useRef<StatsCache>(new Map()).current;
+
+  const { fromMinute, toMinute } = periodRange(period);
+  const everyone = selected.length === thread.participants.length;
+  const filter = useMemo(
+    () => ({ threadId: thread.id, fromMinute, toMinute, participantIds: everyone ? [] : selected }),
+    [thread.id, fromMinute, toMinute, everyone, selected],
+  );
+  const ctx: TabContext = {
+    api,
+    cache,
+    thread,
+    filter,
+    options: { sessionGapMin: settings.sessionGapMin },
+    perThousand: settings.perThousand,
+    onOpenMessage,
+  };
 
   useEffect(() => {
     let alive = true;
@@ -86,7 +107,15 @@ export function StatsView({ thread, onBack }: Props) {
       </nav>
 
       <div className="flex-1 overflow-y-auto p-5">
-        {error ? <p className="text-sm text-red-500">{error}</p> : <ComingSoon />}
+        {error ? (
+          <p className="text-sm text-red-500">{error}</p>
+        ) : tab === "overview" ? (
+          <OverviewTab ctx={ctx} />
+        ) : tab === "messages" ? (
+          <MessagesTab ctx={ctx} />
+        ) : (
+          <ComingSoon />
+        )}
       </div>
     </section>
   );
