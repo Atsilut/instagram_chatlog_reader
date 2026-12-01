@@ -302,11 +302,82 @@ fn keep_streak(streak: Run, best: &mut Option<Run>) {
     }
 }
 
-/// The current run, its sender's index when selected, and its latest streak.
-struct OpenRun {
-    run: Run,
-    person: Option<usize>,
-    streak: Run,
+/// A run of messages and its latest streak.
+pub(crate) struct OpenRun {
+    pub run: Run,
+    pub streak: Run,
+}
+
+/// What a message did to the runs of messages.
+pub(crate) enum Step {
+    /// Its kind is left out of reply pairing.
+    Skipped,
+    /// It continued its sender's run; `broken` is the streak that a silence longer than
+    /// the session gap ended.
+    Continued { broken: Option<Run> },
+    /// It started a new run after `closed`, and answered it within the response window
+    /// when `response` is set. Whether the sender is selected is up to the caller.
+    Started {
+        closed: Option<OpenRun>,
+        response: Option<Response>,
+    },
+}
+
+/// Splits messages, fed in time order, into runs and pairs the first message of each
+/// run with the last message of the run before it.
+pub(crate) struct ReplyPairer<'o> {
+    options: &'o StatsOptions,
+    open: Option<OpenRun>,
+}
+
+impl<'o> ReplyPairer<'o> {
+    pub(crate) fn new(options: &'o StatsOptions) -> Self {
+        Self {
+            options,
+            open: None,
+        }
+    }
+
+    pub(crate) fn push(&mut self, row: &Row) -> Step {
+        if self.options.excludes(row.kind) {
+            return Step::Skipped;
+        }
+        if let Some(o) = self
+            .open
+            .as_mut()
+            .filter(|o| o.run.participant_id == row.participant_id)
+        {
+            let mut broken = None;
+            if row.ts_minute - o.streak.end_minute() > self.options.session_gap() {
+                broken = Some(std::mem::replace(&mut o.streak, Run::start(row)));
+            } else {
+                o.streak.extend(row);
+            }
+            o.run.extend(row);
+            return Step::Continued { broken };
+        }
+        let closed = self.open.replace(OpenRun {
+            run: Run::start(row),
+            streak: Run::start(row),
+        });
+        let response = closed.as_ref().and_then(|c| {
+            let minutes = row.ts_minute - c.run.end_minute();
+            (minutes <= self.options.response_max()).then_some(Response {
+                participant_id: row.participant_id,
+                to_participant_id: c.run.participant_id,
+                minutes,
+                minute: row.ts_minute,
+                sort_key: row.sort_key,
+                prompt_sort_key: c.run.last_sort_key,
+            })
+        });
+        Step::Started { closed, response }
+    }
+
+    /// The run still open after the last message.
+    pub(crate) fn finish(self) -> Option<OpenRun> {
+        self.open
+    }
 }
 
 /// The longest run and streak of the selected people.
@@ -316,8 +387,9 @@ struct Longest {
     streak: Option<Run>,
 }
 
-fn close_run(o: OpenRun, each: &mut [PersonAcc], longest: &mut Longest) {
-    let Some(p) = o.person else {
+/// Counts a finished run for its sender, `person` when selected.
+fn close_run(o: OpenRun, person: Option<usize>, each: &mut [PersonAcc], longest: &mut Longest) {
+    let Some(p) = person else {
         return;
     };
     let acc = &mut each[p];
@@ -348,13 +420,14 @@ pub fn interactions(
     let mut sessions = SessionBuilder::new(gap);
     let mut total_messages = 0i64;
     let mut last_person: Option<usize> = None;
-    let mut open: Option<OpenRun> = None;
+    let person_of = |id: i64| index.get(&id).copied().filter(|_| filter.selects(id));
+    let mut pairer = ReplyPairer::new(options);
     let mut longest = Longest::default();
     let mut lengths: Vec<u32> = Vec::new();
 
     scan::for_each(conn, filter, Detail::Text, |row, selected| {
         total_messages += 1;
-        let person = index.get(&row.participant_id).copied().filter(|_| selected);
+        let person = person_of(row.participant_id).filter(|_| selected);
         if sessions.push(row.ts_minute, row.sort_key) {
             if let Some(q) = last_person {
                 each[q].ended += 1;
@@ -380,47 +453,24 @@ pub fn interactions(
                 each[p].questions += 1;
             }
         }
-        if options.excludes(row.kind) {
-            return;
-        }
-
-        let before = match open.as_mut() {
-            Some(o) if o.run.participant_id == row.participant_id => {
-                if row.ts_minute - o.streak.end_minute() > gap {
-                    let streak = std::mem::replace(&mut o.streak, Run::start(row));
-                    if o.person.is_some() {
-                        keep_streak(streak, &mut longest.streak);
-                    }
-                } else {
-                    o.streak.extend(row);
+        let (closed, response) = match pairer.push(row) {
+            Step::Skipped => return,
+            Step::Continued { broken } => {
+                if let Some(streak) = broken.filter(|_| person.is_some()) {
+                    keep_streak(streak, &mut longest.streak);
                 }
-                o.run.extend(row);
                 return;
             }
-            _ => open.replace(OpenRun {
-                run: Run::start(row),
-                person,
-                streak: Run::start(row),
-            }),
+            Step::Started { closed, response } => (closed, response),
         };
-        let Some(before) = before else {
+        if let Some(c) = closed {
+            let sender = person_of(c.run.participant_id);
+            close_run(c, sender, &mut each, &mut longest);
+        }
+        let (Some(p), Some(r)) = (person, response) else {
             return;
         };
-        let prompt = before.run;
-        close_run(before, &mut each, &mut longest);
-
-        let minutes = row.ts_minute - prompt.end_minute();
-        let Some(p) = person.filter(|_| minutes <= cap) else {
-            return;
-        };
-        let r = Response {
-            participant_id: row.participant_id,
-            to_participant_id: prompt.participant_id,
-            minutes,
-            minute: row.ts_minute,
-            sort_key: row.sort_key,
-            prompt_sort_key: prompt.last_sort_key,
-        };
+        let minutes = r.minutes;
         all.push(r);
         let acc = &mut each[p];
         acc.times.push(r);
@@ -430,7 +480,7 @@ pub fn interactions(
                 acc.short_replies += 1;
             }
         }
-        hours[hour_of(prompt.end_minute())].push(minutes);
+        hours[hour_of(r.minute - minutes)].push(minutes);
         if let Some(b) = histogram.iter_mut().find(|b| minutes <= b.max) {
             b.total += 1;
             b.by_person[p] += 1;
@@ -439,8 +489,9 @@ pub fn interactions(
     if let Some(q) = last_person {
         each[q].ended += 1;
     }
-    if let Some(o) = open.take() {
-        close_run(o, &mut each, &mut longest);
+    if let Some(o) = pairer.finish() {
+        let sender = person_of(o.run.participant_id);
+        close_run(o, sender, &mut each, &mut longest);
     }
     let (session_stats, _) = sessions.finish();
     let long_reply_chars = percentile(&mut lengths, LONG_REPLY_PERCENTILE);

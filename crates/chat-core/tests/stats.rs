@@ -946,7 +946,16 @@ fn records_pick_the_earliest_extremes() {
 
 /// The texts of messages listed by a drill-down, in order.
 fn drilled(lib: &Library, filter: &stats::StatsFilter, q: stats::DrillQuery) -> Vec<String> {
-    let ids = stats::drill(lib.conn(), filter, &q).unwrap();
+    drilled_with(lib, filter, &Default::default(), q)
+}
+
+fn drilled_with(
+    lib: &Library,
+    filter: &stats::StatsFilter,
+    options: &stats::StatsOptions,
+    q: stats::DrillQuery,
+) -> Vec<String> {
+    let ids = stats::drill(lib.conn(), filter, options, &q).unwrap();
     query::messages_by_ids(lib.conn(), &ids)
         .unwrap()
         .into_iter()
@@ -1092,4 +1101,59 @@ fn drill_lists_messages_with_a_word_phrase_emoji_or_category() {
     };
     assert_eq!(drilled(&lib, &all, laughs), ["ㅋㅋㅋ", "hahaha 🍕🍕"]);
     assert!(drilled(&lib, &all, word("")).is_empty());
+}
+
+/// Asserts that every response-time bucket lists as many replies as it counts.
+fn assert_buckets_drill(lib: &Library, filter: &stats::StatsFilter, options: &stats::StatsOptions) {
+    let i = stats::interactions(lib.conn(), filter, options).unwrap();
+    for b in &i.histogram {
+        let q = stats::DrillQuery::ResponseBucket {
+            min: b.min,
+            max: b.max,
+        };
+        let ids = stats::drill(lib.conn(), filter, options, &q).unwrap();
+        assert_eq!(ids.len() as i64, b.total, "{}..={} minutes", b.min, b.max);
+    }
+}
+
+#[test]
+fn drill_lists_the_replies_of_each_response_bucket() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, id) = reply_chat(tmp.path());
+    let joy = person(&lib, id, "Joy");
+    let joy_only = stats::StatsFilter {
+        participant_ids: vec![joy],
+        ..whole(id)
+    };
+    for options in [
+        Default::default(),
+        reply_options(30, &[]),
+        reply_options(360, &["like"]),
+    ] {
+        assert_buckets_drill(&lib, &whole(id), &options);
+        assert_buckets_drill(&lib, &joy_only, &options);
+    }
+    let slow = stats::DrillQuery::ResponseBucket { min: 15, max: 59 };
+    assert_eq!(drilled(&lib, &whole(id), slow), ["yes sorry"]);
+    let quick = stats::DrillQuery::ResponseBucket { min: 1, max: 4 };
+    let texts = drilled_with(&lib, &whole(id), &reply_options(360, &["like"]), quick);
+    assert_eq!(texts, ["no worries"]);
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, id) = chat(
+        tmp.path(),
+        "trip_222",
+        "Weekend trip",
+        &[
+            m("Ann", "Jul 02, 2025 9:00 am", "anyone up?"),
+            m("Ann", "Jul 02, 2025 9:01 am", "hello"),
+            m(ME, "Jul 02, 2025 9:05 am", "yes"),
+            m("Cat", "Jul 02, 2025 9:06 am", "me too"),
+            m(ME, "Jul 02, 2025 11:00 am", "lunch?"),
+            m("Cat", "Jul 02, 2025 11:02 am", "sure"),
+            m("Ann", "Jul 03, 2025 9:00 am", "morning"),
+        ],
+    );
+    assert_buckets_drill(&lib, &whole(id), &Default::default());
+    assert_buckets_drill(&lib, &whole(id), &reply_options(60, &[]));
 }

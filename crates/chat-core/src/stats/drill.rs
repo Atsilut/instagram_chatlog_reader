@@ -11,10 +11,11 @@ use super::calendar::{
     MINUTES_PER_DAY,
 };
 use super::emoji::emoji_in;
+use super::interactions::{ReplyPairer, Step};
 use super::lexicon::{self, Category};
 use super::scan::{self, Detail, Row};
 use super::words::{occurrences, query_words};
-use super::{text, StatsFilter};
+use super::{text, StatsFilter, StatsOptions};
 use crate::import::SEQ_PER_MINUTE;
 use crate::Result;
 
@@ -64,6 +65,11 @@ pub enum DrillQuery {
     /// Messages with at least one word of the category.
     Category {
         category: Category,
+    },
+    /// Replies that took `min..=max` minutes, as in the response-time histogram.
+    ResponseBucket {
+        min: i64,
+        max: i64,
     },
 }
 
@@ -167,9 +173,28 @@ fn narrowed(filter: &StatsFilter, query: &DrillQuery) -> StatsFilter {
 }
 
 /// Ids of the selected people's messages that `query` matches, in `sort_key` order.
-pub fn drill(conn: &Connection, filter: &StatsFilter, query: &DrillQuery) -> Result<Vec<i64>> {
-    let matcher = Matcher::new(query);
+pub fn drill(
+    conn: &Connection,
+    filter: &StatsFilter,
+    options: &StatsOptions,
+    query: &DrillQuery,
+) -> Result<Vec<i64>> {
     let mut ids = Vec::new();
+    if let DrillQuery::ResponseBucket { min, max } = *query {
+        let mut pairer = ReplyPairer::new(options);
+        scan::for_each(conn, filter, Detail::Time, |row, selected| {
+            if let Step::Started {
+                response: Some(r), ..
+            } = pairer.push(row)
+            {
+                if selected && (min..=max).contains(&r.minutes) {
+                    ids.push(row.id);
+                }
+            }
+        })?;
+        return Ok(ids);
+    }
+    let matcher = Matcher::new(query);
     scan::for_each(
         conn,
         &narrowed(filter, query),
