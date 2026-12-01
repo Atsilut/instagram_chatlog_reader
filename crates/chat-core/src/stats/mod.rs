@@ -43,7 +43,7 @@ pub use activity::{
 pub use overview::{overview, Bucket, MonthCount, Overview, PersonTotals, Totals};
 pub use records::{records, DayRecord, DayWordRecord, MessageRecord, PeriodRecord, Records};
 pub use scan::MediaCounts;
-pub use sessions::{Gap, SessionInfo, SessionStats};
+pub use sessions::{session_list, Gap, SessionInfo, SessionList, SessionStats, SessionSummary};
 pub use words::{
     word_timeline, words, Capitalization, CategoryCount, Distinctive, PersonWords, RepeatRecord,
     Term, WordCount, WordRecord, WordStats, WordTimeline,

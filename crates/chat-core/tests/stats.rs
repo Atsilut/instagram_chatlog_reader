@@ -1157,3 +1157,60 @@ fn drill_lists_the_replies_of_each_response_bucket() {
     assert_buckets_drill(&lib, &whole(id), &Default::default());
     assert_buckets_drill(&lib, &whole(id), &reply_options(60, &[]));
 }
+
+#[test]
+fn session_list_agrees_with_activity_and_minute_ranges() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, id) = chat(
+        tmp.path(),
+        "joy_111",
+        "Joy",
+        &[
+            m("Joy", "Jul 01, 2025 9:00 am", "a"),
+            m(ME, "Jul 01, 2025 9:10 am", "b"),
+            m("Joy", "Jul 01, 2025 9:40 am", "c"),
+            m(ME, "Jul 01, 2025 10:11 am", "d"),
+            m("Joy", "Jul 01, 2025 10:12 am", "e"),
+            m(ME, "Jul 01, 2025 10:14 am", "f"),
+            m(ME, "Jul 02, 2025 8:00 am", "g"),
+        ],
+    );
+    let joy = person(&lib, id, "Joy");
+    let options = stats::StatsOptions::default();
+    let list = stats::session_list(lib.conn(), &whole(id), &options).unwrap();
+    let a = activity(&lib, &whole(id), 30);
+    assert_eq!(list.sessions.len() as i64, a.sessions.count);
+    let longest = list.sessions.iter().map(|s| s.info).reduce(|best, s| {
+        if s.minutes > best.minutes {
+            s
+        } else {
+            best
+        }
+    });
+    assert_eq!(longest, a.sessions.longest);
+    let messages: Vec<i64> = list.sessions.iter().map(|s| s.info.messages).collect();
+    assert_eq!(messages, vec![3, 3, 1]);
+
+    let j = list.people.iter().position(|&p| p == joy).unwrap();
+    let joy_counts: Vec<i64> = list.sessions.iter().map(|s| s.by_person[j]).collect();
+    assert_eq!(joy_counts, vec![2, 1, 0]);
+
+    for s in &list.sessions {
+        let filter = stats::StatsFilter {
+            from_minute: Some(s.info.start_minute),
+            to_minute: Some(s.info.end_minute),
+            ..whole(id)
+        };
+        let o = stats::overview(lib.conn(), &filter).unwrap();
+        assert_eq!(o.total.messages, s.info.messages);
+        assert_eq!(o.total.messages, s.by_person.iter().sum::<i64>());
+    }
+
+    let joy_only = stats::StatsFilter {
+        participant_ids: vec![joy],
+        ..whole(id)
+    };
+    let list = stats::session_list(lib.conn(), &joy_only, &options).unwrap();
+    assert_eq!((list.people.len(), list.sessions.len()), (1, 3));
+    assert_eq!(list.sessions[2].by_person, vec![0]);
+}
