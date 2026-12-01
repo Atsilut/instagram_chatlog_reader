@@ -58,27 +58,46 @@ impl Category {
 }
 
 /// How someone laughs, by the written form.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Laugh {
-    #[serde(rename = "ㅋㅋ")]
     Kieuk,
-    #[serde(rename = "ㅎㅎ")]
     Hieut,
-    #[serde(rename = "크크")]
     Keu,
-    #[serde(rename = "하하")]
     Ha,
-    #[serde(rename = "haha")]
     Haha,
-    #[serde(rename = "hehe")]
     Hehe,
-    #[serde(rename = "lol")]
     Lol,
-    #[serde(rename = "lmao")]
     Lmao,
     /// Another laugh from the laughter list, such as 히히 or rofl.
-    #[serde(rename = "other")]
     Other,
+}
+
+impl Laugh {
+    pub const ALL: [Laugh; 9] = [
+        Self::Kieuk,
+        Self::Hieut,
+        Self::Keu,
+        Self::Ha,
+        Self::Haha,
+        Self::Hehe,
+        Self::Lol,
+        Self::Lmao,
+        Self::Other,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Kieuk => "ㅋㅋ",
+            Self::Hieut => "ㅎㅎ",
+            Self::Keu => "크크",
+            Self::Ha => "하하",
+            Self::Haha => "haha",
+            Self::Hehe => "hehe",
+            Self::Lol => "lol",
+            Self::Lmao => "lmao",
+            Self::Other => "other",
+        }
+    }
 }
 
 /// Non-empty lines of a list, without comments.

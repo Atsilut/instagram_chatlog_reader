@@ -8,6 +8,7 @@
 
 mod activity;
 mod calendar;
+mod emoji;
 mod lexicon;
 mod overview;
 mod scan;
@@ -20,6 +21,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{query, Result};
 
+pub use emoji::{
+    emoji, DistinctiveEmoji, EmojiStats, Expressions, LabelCount, PersonEmoji, StretchedWord,
+};
 pub use lexicon::{Category, Laugh};
 
 pub use activity::{

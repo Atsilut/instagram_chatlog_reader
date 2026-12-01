@@ -570,3 +570,64 @@ fn categories_count_laughter_and_korean_words() {
         .collect();
     assert_eq!(laughs, vec!["hahaha", "lol", "ㅋㅋ"]);
 }
+
+#[test]
+fn emoji_counts_share_and_expressions() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, id) = chat(
+        tmp.path(),
+        "joy_111",
+        "Joy",
+        &[
+            m("Joy", "Jan 10, 2025 9:00 am", "ㅋㅋㅋㅋ 😂😂 대박"),
+            m("Joy", "Jan 10, 2025 9:01 am", "WHAT ARE YOU DOING?!"),
+            m(ME, "Mar 10, 2025 9:00 am", "lol 😂 soooo good :) ❤"),
+            m(ME, "Mar 10, 2025 9:01 am", "no emoji here..."),
+            m("Joy", "Mar 10, 2025 9:02 am", "Reacted 😂 to your message"),
+        ],
+    );
+    let joy = person(&lib, id, "Joy");
+    let bob = person(&lib, id, ME);
+    let e = stats::emoji(lib.conn(), &whole(id)).unwrap();
+    let pos = |pid| {
+        e.people
+            .iter()
+            .position(|p| p.participant_id == pid)
+            .unwrap()
+    };
+
+    assert_eq!((e.messages, e.emoji, e.unique_emoji), (4, 4, 2));
+    assert_eq!(e.messages_with_emoji, 2);
+    assert_eq!(e.emoji_share, 0.5);
+    assert_eq!(e.top_emoji[0].label, "😂");
+    assert_eq!(e.top_emoji[0].total, 3);
+    assert_eq!(e.top_emoji[1].label, "❤️");
+    assert_eq!(e.people[pos(joy)].emoji, 2);
+    assert_eq!(e.people[pos(joy)].emoji_share, 0.5);
+    assert_eq!(e.people[pos(bob)].unique_emoji, 2);
+    assert_eq!(e.sequences.len(), 1);
+    assert_eq!(e.sequences[0].label, "😂😂");
+
+    let months: Vec<(i32, i64)> = e.months.iter().map(|m| (m.month, m.total)).collect();
+    assert_eq!(
+        months,
+        vec![(2025 * 12, 2), (2025 * 12 + 1, 0), (2025 * 12 + 2, 2)]
+    );
+
+    let x = &e.expressions;
+    let label = |v: &[stats::LabelCount], l: &str| v.iter().find(|c| c.label == l).map(|c| c.total);
+    assert_eq!(label(&x.emoticons, ":)"), Some(1));
+    assert_eq!(label(&x.punctuation, "?!"), Some(1));
+    assert_eq!(label(&x.punctuation, "..."), Some(1));
+    assert_eq!(x.all_caps_by_person[pos(joy)], 1);
+    assert_eq!(x.all_caps_by_person[pos(bob)], 0);
+    // ㅋㅋㅋㅋ is laughter, not a stretched word.
+    assert_eq!(x.stretched.len(), 1);
+    assert_eq!(x.stretched[0].word, "so");
+    assert_eq!(x.stretched[0].longest, "soooo");
+    assert_eq!(x.stretched_by_person[pos(bob)], 1);
+    assert_eq!(label(&x.laughter, "😂"), Some(3));
+    assert_eq!(label(&x.laughter, "ㅋㅋ"), Some(1));
+    assert_eq!(label(&x.laughter, "lol"), Some(1));
+    assert_eq!(x.laughter[0].label, "😂");
+}
