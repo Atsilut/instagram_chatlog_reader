@@ -10,8 +10,11 @@ use super::calendar::{
     day_of, first_day_of_month, hour_of, month_index_of_day, weekday_of_day, year_of_day,
     MINUTES_PER_DAY,
 };
+use super::emoji::emoji_in;
+use super::lexicon::{self, Category};
 use super::scan::{self, Detail, Row};
-use super::StatsFilter;
+use super::words::{occurrences, query_words};
+use super::{text, StatsFilter};
 use crate::import::SEQ_PER_MINUTE;
 use crate::Result;
 
@@ -47,6 +50,21 @@ pub enum DrillQuery {
         first_sort_key: i64,
         last_sort_key: i64,
     },
+    /// A word in any spelling that counts as it ("soooo" for "so").
+    Word {
+        word: String,
+    },
+    /// Consecutive words within one message.
+    Phrase {
+        phrase: String,
+    },
+    Emoji {
+        emoji: String,
+    },
+    /// Messages with at least one word of the category.
+    Category {
+        category: Category,
+    },
 }
 
 impl DrillQuery {
@@ -70,25 +88,70 @@ impl DrillQuery {
                 first_sort_key.div_euclid(SEQ_PER_MINUTE),
                 last_sort_key.div_euclid(SEQ_PER_MINUTE),
             )),
-            Self::Hour { .. } | Self::Weekday { .. } => None,
+            _ => None,
+        }
+    }
+}
+
+/// A query prepared for matching messages.
+enum Matcher<'q> {
+    Time(&'q DrillQuery),
+    /// Consecutive counted words, as the word timeline matches them.
+    Words(Vec<String>),
+    Emoji(&'q str),
+    Category(Category),
+}
+
+impl<'q> Matcher<'q> {
+    fn new(query: &'q DrillQuery) -> Self {
+        match query {
+            DrillQuery::Word { word: text } | DrillQuery::Phrase { phrase: text } => {
+                Self::Words(query_words(text))
+            }
+            DrillQuery::Emoji { emoji } => Self::Emoji(emoji),
+            &DrillQuery::Category { category } => Self::Category(category),
+            _ => Self::Time(query),
+        }
+    }
+
+    fn detail(&self) -> Detail {
+        match self {
+            Self::Time(_) => Detail::Time,
+            _ => Detail::Text,
         }
     }
 
     fn matches(&self, row: &Row) -> bool {
         let day = day_of(row.ts_minute);
+        let clean = || {
+            row.text
+                .as_deref()
+                .filter(|_| row.kind.has_text())
+                .map(text::strip_urls)
+        };
         match *self {
-            Self::Day { day: d } => day == d,
-            Self::Hour { hour, weekday } => {
+            Self::Words(ref words) => clean().is_some_and(|t| occurrences(&t, words) > 0),
+            Self::Emoji(emoji) => {
+                clean().is_some_and(|t| emoji_in(&t).iter().any(|&(e, _)| e == emoji))
+            }
+            Self::Category(category) => clean().is_some_and(|t| {
+                text::tokens(&t)
+                    .iter()
+                    .any(|w| lexicon::categories(&w.word).any(|c| c == category))
+            }),
+            Self::Time(&DrillQuery::Day { day: d }) => day == d,
+            Self::Time(&DrillQuery::Hour { hour, weekday }) => {
                 hour_of(row.ts_minute) == hour as usize
                     && weekday.is_none_or(|w| weekday_of_day(day) == w as usize)
             }
-            Self::Weekday { weekday } => weekday_of_day(day) == weekday as usize,
-            Self::Month { month } => month_index_of_day(day) == month,
-            Self::Year { year } => year_of_day(day) == year,
-            Self::Session {
+            Self::Time(&DrillQuery::Weekday { weekday }) => weekday_of_day(day) == weekday as usize,
+            Self::Time(&DrillQuery::Month { month }) => month_index_of_day(day) == month,
+            Self::Time(&DrillQuery::Year { year }) => year_of_day(day) == year,
+            Self::Time(&DrillQuery::Session {
                 first_sort_key,
                 last_sort_key,
-            } => (first_sort_key..=last_sort_key).contains(&row.sort_key),
+            }) => (first_sort_key..=last_sort_key).contains(&row.sort_key),
+            Self::Time(_) => false,
         }
     }
 }
@@ -105,13 +168,14 @@ fn narrowed(filter: &StatsFilter, query: &DrillQuery) -> StatsFilter {
 
 /// Ids of the selected people's messages that `query` matches, in `sort_key` order.
 pub fn drill(conn: &Connection, filter: &StatsFilter, query: &DrillQuery) -> Result<Vec<i64>> {
+    let matcher = Matcher::new(query);
     let mut ids = Vec::new();
     scan::for_each(
         conn,
         &narrowed(filter, query),
-        Detail::Time,
+        matcher.detail(),
         |row, selected| {
-            if selected && query.matches(row) {
+            if selected && matcher.matches(row) {
                 ids.push(row.id);
             }
         },

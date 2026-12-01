@@ -1038,3 +1038,58 @@ fn drill_lists_a_conversation_session() {
     assert_eq!(texts, ["a", "b", "c"]);
     assert_eq!(texts.len() as i64, longest.messages);
 }
+
+#[test]
+fn drill_lists_messages_with_a_word_phrase_emoji_or_category() {
+    use stats::DrillQuery as Q;
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, id) = chat(
+        tmp.path(),
+        "joy_111",
+        "Joy",
+        &[
+            m("Joy", "Jul 01, 2025 9:00 am", "Soooo good"),
+            m(ME, "Jul 01, 2025 9:01 am", "so so good"),
+            m("Joy", "Jul 01, 2025 9:02 am", "pizza tonight?"),
+            m(ME, "Jul 01, 2025 9:03 am", "I want pizza tonight 🍕"),
+            m(
+                "Joy",
+                "Jul 01, 2025 9:04 am",
+                "see https://pizza.example.com",
+            ),
+            m(ME, "Jul 01, 2025 9:05 am", "ㅋㅋㅋ"),
+            m("Joy", "Jul 01, 2025 9:06 am", "hahaha 🍕🍕"),
+        ],
+    );
+    let all = whole(id);
+    let word = |w: &str| Q::Word { word: w.into() };
+
+    assert_eq!(
+        drilled(&lib, &all, word("so")),
+        ["Soooo good", "so so good"]
+    );
+    let timeline = stats::word_timeline(lib.conn(), &all, "so").unwrap();
+    assert_eq!(timeline.total, 3);
+
+    let phrase = Q::Phrase {
+        phrase: "Pizza tonight".into(),
+    };
+    let texts = drilled(&lib, &all, phrase);
+    assert_eq!(texts, ["pizza tonight?", "I want pizza tonight 🍕"]);
+    let timeline = stats::word_timeline(lib.conn(), &all, "Pizza tonight").unwrap();
+    assert_eq!(timeline.total, texts.len() as i64);
+    assert_eq!(drilled(&lib, &all, word("pizza")).len(), 2);
+
+    let pizza = Q::Emoji {
+        emoji: "🍕".into()
+    };
+    assert_eq!(
+        drilled(&lib, &all, pizza),
+        ["I want pizza tonight 🍕", "hahaha 🍕🍕"]
+    );
+    let laughs = Q::Category {
+        category: stats::Category::Laughter,
+    };
+    assert_eq!(drilled(&lib, &all, laughs), ["ㅋㅋㅋ", "hahaha 🍕🍕"]);
+    assert!(drilled(&lib, &all, word("")).is_empty());
+}
