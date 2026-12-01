@@ -656,3 +656,97 @@ fn generated_text_is_left_out_of_text_statistics() {
     let words: Vec<&str> = w.top_words.iter().map(|c| c.word.as_str()).collect();
     assert_eq!(words, vec!["see", "soon"]);
 }
+
+fn reply_options(max: i64, exclude: &[&str]) -> stats::StatsOptions {
+    stats::StatsOptions {
+        response_max_min: max,
+        response_exclude_kinds: exclude.iter().map(|k| k.to_string()).collect(),
+        ..Default::default()
+    }
+}
+
+/// Joy writes twice, Bob answers 45 minutes later (after a 30-minute session gap),
+/// then Joy, a like from Bob and Joy again.
+fn reply_chat(tmp: &std::path::Path) -> (Library, i64) {
+    chat(
+        tmp,
+        "joy_111",
+        "Joy",
+        &[
+            m("Joy", "Jul 01, 2025 8:50 am", "hello"),
+            m("Joy", "Jul 01, 2025 8:59 am", "are you there"),
+            m(ME, "Jul 01, 2025 9:44 am", "yes sorry"),
+            m("Joy", "Jul 01, 2025 9:45 am", "no worries"),
+            m(ME, "Jul 01, 2025 9:47 am", "Liked a message"),
+            m("Joy", "Jul 01, 2025 9:47 am", "ok"),
+        ],
+    )
+}
+
+#[test]
+fn replies_pair_across_sessions_within_the_window() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, id) = reply_chat(tmp.path());
+    let joy = person(&lib, id, "Joy");
+    let bob = person(&lib, id, ME);
+
+    let i = stats::interactions(lib.conn(), &whole(id), &Default::default()).unwrap();
+    assert_eq!(i.response_max_min, 360);
+    let r = &i.responses;
+    assert_eq!(r.count, 4);
+    assert_eq!(r.avg_minutes, 12.0);
+    assert_eq!(r.median_minutes, Some(1.5));
+    let fastest = r.fastest.unwrap();
+    assert_eq!((fastest.participant_id, fastest.minutes), (joy, 0));
+    let slowest = r.slowest.unwrap();
+    assert_eq!((slowest.participant_id, slowest.minutes), (bob, 45));
+    assert_eq!(slowest.to_participant_id, joy);
+    assert_eq!(slowest.minute, minute(2025, 7, 1, 9, 44));
+
+    let of = |pid: i64| i.people.iter().find(|p| p.participant_id == pid).unwrap();
+    assert_eq!(of(bob).responses.count, 2);
+    assert_eq!(of(bob).responses.avg_minutes, 23.5);
+    assert_eq!(of(joy).responses.median_minutes, Some(0.5));
+
+    let totals: Vec<i64> = i.histogram.iter().map(|b| b.total).collect();
+    assert_eq!(totals, vec![1, 2, 0, 1, 0, 0]);
+    assert_eq!(i.histogram.last().unwrap().max, 360);
+    assert_eq!(i.by_hour.len(), 24);
+    assert_eq!((i.by_hour[8].count, i.by_hour[9].count), (1, 3));
+    assert_eq!(i.by_hour[8].avg_minutes, 45.0);
+}
+
+#[test]
+fn response_window_and_excluded_kinds_drop_replies() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, id) = reply_chat(tmp.path());
+
+    let i = stats::interactions(lib.conn(), &whole(id), &reply_options(30, &[])).unwrap();
+    assert_eq!(i.responses.count, 3);
+    assert_eq!(i.responses.slowest.unwrap().minutes, 2);
+    assert_eq!(i.histogram.last().unwrap().max, 30);
+
+    let i = stats::interactions(lib.conn(), &whole(id), &reply_options(360, &["like"])).unwrap();
+    let minutes: Vec<i64> = [i.responses.fastest, i.responses.slowest]
+        .iter()
+        .map(|r| r.unwrap().minutes)
+        .collect();
+    assert_eq!(i.responses.count, 2);
+    assert_eq!(minutes, vec![1, 45]);
+}
+
+#[test]
+fn responses_are_credited_to_the_selected_replier() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, id) = reply_chat(tmp.path());
+    let joy = person(&lib, id, "Joy");
+    let filter = stats::StatsFilter {
+        participant_ids: vec![joy],
+        ..whole(id)
+    };
+    let i = stats::interactions(lib.conn(), &filter, &Default::default()).unwrap();
+    assert_eq!(i.people.len(), 1);
+    assert_eq!(i.responses.count, 2);
+    assert!(i.histogram.iter().all(|b| b.by_person.len() == 1));
+    assert_eq!(i.people[0].responses.slowest.unwrap().minutes, 1);
+}

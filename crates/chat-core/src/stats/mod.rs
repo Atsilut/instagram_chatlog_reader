@@ -9,6 +9,7 @@
 mod activity;
 mod calendar;
 mod emoji;
+mod interactions;
 mod lexicon;
 mod overview;
 mod scan;
@@ -23,6 +24,10 @@ use crate::{query, Result};
 
 pub use emoji::{
     emoji, DistinctiveEmoji, EmojiStats, Expressions, LabelCount, PersonEmoji, StretchedWord,
+};
+pub use interactions::{
+    interactions, HourResponses, Interactions, PersonInteractions, Response, ResponseBucket,
+    ResponseSummary,
 };
 pub use lexicon::{Category, Laugh};
 
@@ -40,6 +45,8 @@ pub use words::{
 
 const DEFAULT_SESSION_GAP_MIN: i64 = 30;
 const MAX_SESSION_GAP_MIN: i64 = 24 * 60;
+const DEFAULT_RESPONSE_MAX_MIN: i64 = 6 * 60;
+const MAX_RESPONSE_MAX_MIN: i64 = 7 * 24 * 60;
 
 /// Which messages of a chat the statistics cover.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,6 +72,11 @@ pub struct StatsOptions {
     pub extra_stop_words: Vec<String>,
     /// Built-in stop words that should be counted after all.
     pub removed_stop_words: Vec<String>,
+    /// A reply that comes later than this is not counted as a response.
+    pub response_max_min: i64,
+    /// Message kinds (`like`, `media`, `share`, `link`) treated as absent when pairing
+    /// replies and counting runs of messages.
+    pub response_exclude_kinds: Vec<String>,
 }
 
 impl Default for StatsOptions {
@@ -73,6 +85,8 @@ impl Default for StatsOptions {
             session_gap_min: DEFAULT_SESSION_GAP_MIN,
             extra_stop_words: Vec::new(),
             removed_stop_words: Vec::new(),
+            response_max_min: DEFAULT_RESPONSE_MAX_MIN,
+            response_exclude_kinds: Vec::new(),
         }
     }
 }
@@ -81,6 +95,18 @@ impl StatsOptions {
     /// The session gap limited to 1 minute .. 1 day.
     pub fn session_gap(&self) -> i64 {
         self.session_gap_min.clamp(1, MAX_SESSION_GAP_MIN)
+    }
+
+    /// The longest counted response time, limited to 1 minute .. 7 days.
+    pub fn response_max(&self) -> i64 {
+        self.response_max_min.clamp(1, MAX_RESPONSE_MAX_MIN)
+    }
+
+    /// Whether messages of `kind` are left out of reply pairing.
+    pub(crate) fn excludes(&self, kind: scan::Kind) -> bool {
+        self.response_exclude_kinds
+            .iter()
+            .any(|k| scan::Kind::from_name(k) == Some(kind))
     }
 }
 
@@ -155,10 +181,43 @@ mod tests {
     }
 
     #[test]
+    fn response_max_is_clamped() {
+        let max = |m| {
+            StatsOptions {
+                response_max_min: m,
+                ..Default::default()
+            }
+            .response_max()
+        };
+        assert_eq!(max(-5), 1);
+        assert_eq!(max(360), 360);
+        assert_eq!(max(1_000_000), 10_080);
+    }
+
+    #[test]
+    fn excluded_kinds_ignore_unknown_names() {
+        let o = StatsOptions {
+            response_exclude_kinds: vec!["like".into(), "pizza".into()],
+            ..Default::default()
+        };
+        assert!(o.excludes(scan::Kind::Like));
+        assert!(!o.excludes(scan::Kind::Text));
+        assert!(!o.excludes(scan::Kind::Media));
+        assert_eq!(scan::Kind::from_name("pizza"), None);
+        assert_eq!(scan::Kind::from_name("share"), Some(scan::Kind::Share));
+    }
+
+    #[test]
     fn options_default_when_fields_are_missing() {
         let o: StatsOptions = serde_json::from_str("{}").unwrap();
         assert_eq!(o.session_gap(), 30);
         assert!(o.extra_stop_words.is_empty() && o.removed_stop_words.is_empty());
+        assert_eq!(o.response_max(), 360);
+        assert!(o.response_exclude_kinds.is_empty());
+        let o: StatsOptions =
+            serde_json::from_str(r#"{"responseMaxMin":60,"responseExcludeKinds":["like"]}"#)
+                .unwrap();
+        assert_eq!((o.response_max(), o.response_exclude_kinds.len()), (60, 1));
         let o: StatsOptions =
             serde_json::from_str(r#"{"extraStopWords":["pizza"],"removedStopWords":["the"]}"#)
                 .unwrap();
