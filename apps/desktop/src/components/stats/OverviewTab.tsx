@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { OverviewStats } from "../../api";
-import { avatarColor, formatDayNumber, formatMonthIndex } from "../../lib/format";
+import { avatarColor, formatDayNumber, formatMonthIndex, seriesStroke } from "../../lib/format";
+import { Legend } from "./charts/BarChart";
 import { ChartCard, StatCard } from "./charts/StatCard";
 import { LineChart } from "./charts/LineChart";
 import { nameOf, num, percent, TabBody, type TabContext } from "./common";
@@ -64,7 +65,18 @@ function Overview({ o, ctx }: { o: OverviewStats; ctx: TabContext }) {
 
       {o.months.length > 1 && (
         <ChartCard title="Messages per month">
-          <LineChart values={o.months.map((m) => m.total)} label={(i) => formatMonthIndex(o.months[i].month)} />
+          <LineChart
+            values={o.months.map((m) => m.total)}
+            lines={
+              o.people.length > 1
+                ? o.people.map((p, i) => ({ name: nameOf(ctx.thread, p.participantId), values: o.months.map((m) => m.byPerson[i] ?? 0), stroke: seriesStroke(p.participantId) }))
+                : []
+            }
+            label={(i) => formatMonthIndex(o.months[i].month)}
+          />
+          {o.people.length > 1 && (
+            <Legend items={[{ name: "Total", color: "bg-zinc-700 dark:bg-zinc-200" }, ...o.people.map((p) => ({ name: nameOf(ctx.thread, p.participantId), color: avatarColor(p.participantId) }))]} />
+          )}
         </ChartCard>
       )}
     </>
