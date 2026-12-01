@@ -4,6 +4,7 @@ import type { InteractionStats, Response, ResponseBucket, Run } from "../../api"
 import { avatarColor, formatDayNumber, formatDuration, formatHour, seriesFill } from "../../lib/format";
 import { BarChart, Legend, TOTAL_FILL, type BarMarker, type BarSeries } from "./charts/BarChart";
 import { ChartCard, StatCard } from "./charts/StatCard";
+import { CompareSection } from "./CompareSection";
 import { nameOf, num, percent, scaled, TabBody, type TabContext } from "./common";
 import { statsKey, useStats } from "./useStats";
 
@@ -220,6 +221,8 @@ function Interactions({ i, ctx }: { i: InteractionStats; ctx: TabContext }) {
           </table>
         </div>
       </ChartCard>
+
+      {i.people.length > 1 && <CompareSection ctx={ctx} />}
     </>
   );
 }
