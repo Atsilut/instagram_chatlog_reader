@@ -22,6 +22,7 @@ import {
 } from "../../lib/statsSettings";
 import { ActivityTab } from "./ActivityTab";
 import type { DrillOpts, TabContext } from "./common";
+import { CompareTab } from "./CompareTab";
 import { DrillPanel, type DrillRequest } from "./DrillPanel";
 import { FilterBar } from "./FilterBar";
 import { InteractionsTab } from "./InteractionsTab";
@@ -39,6 +40,7 @@ const TABS = [
   { id: "activity", label: "Activity" },
   { id: "interactions", label: "Interactions" },
   { id: "records", label: "Records" },
+  { id: "compare", label: "Compare" },
 ] as const;
 
 type Tab = (typeof TABS)[number]["id"];
@@ -185,8 +187,10 @@ export function StatsView({ thread, hidden = false, onBack, onOpenMessage }: Pro
             <ActivityTab ctx={ctx} />
           ) : tab === "interactions" ? (
             <InteractionsTab ctx={ctx} />
-          ) : (
+          ) : tab === "records" ? (
             <RecordsTab ctx={ctx} />
+          ) : (
+            <CompareTab ctx={ctx} bounds={bounds} periodA={period} />
           )}
         </div>
         {drill && (
