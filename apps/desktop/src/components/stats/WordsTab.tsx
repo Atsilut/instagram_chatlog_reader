@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useState, type ReactNode } from "react";
-import type { Capitalization, EmojiStats, WordCategory, WordCount, WordStats, WordTimeline } from "../../api";
+import type { Capitalization, EmojiStats, StatsFilter, WordCategory, WordCount, WordStats, WordTimeline } from "../../api";
 import { avatarColor, formatMonthIndex, seriesFill, seriesStroke, seriesText } from "../../lib/format";
 import { hideWord } from "../../lib/statsSettings";
 import { BarChart, Legend, type BarSeries } from "./charts/BarChart";
@@ -11,7 +11,23 @@ import { ChartCard, StatCard } from "./charts/StatCard";
 import { WordCloud } from "./charts/WordCloud";
 import { nameOf, num, percent, scaled, TabBody, type TabContext } from "./common";
 import { EmojiSection } from "./EmojiSection";
+import { periodRange } from "./period";
 import { statsKey, useStats } from "./useStats";
+
+/** Limits `base` to one calendar month (`year * 12 + month0`). */
+function monthFilter(base: StatsFilter, month: number): StatsFilter {
+  const { fromMinute, toMinute } = periodRange({ kind: "month", year: Math.floor(month / 12), month: month % 12 });
+  return { ...base, fromMinute, toMinute };
+}
+
+function openWord(ctx: TabContext, word: string, opts?: { participantId?: number; title?: string }) {
+  const phrase = word.includes(" ");
+  ctx.drill(
+    phrase ? { kind: "phrase", phrase: word } : { kind: "word", word },
+    opts?.title ?? word,
+    { participantId: opts?.participantId, terms: word.split(/\s+/).filter(Boolean) },
+  );
+}
 
 const TABLE_WORDS = 30;
 const PERSON_DISTINCTIVE = 15;
@@ -101,9 +117,10 @@ function Words({ w, ctx }: { w: WordStats; ctx: TabContext }) {
   const [grams, setGrams] = useState<"phrases" | "bigrams" | "trigrams">("phrases");
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
-  const chart = (word: string) => {
+  const chart = (word: string, opts?: { participantId?: number }) => {
     setDraft(word);
     setQuery(word);
+    openWord(ctx, word, opts);
   };
 
   const cloudPerson = w.people[cloudOf];
@@ -128,13 +145,22 @@ function Words({ w, ctx }: { w: WordStats; ctx: TabContext }) {
         ))}
       </div>
 
-      <ChartCard title="Word cloud" note="stop words left out · click a word to chart it">
+      <ChartCard title="Word cloud" note="stop words left out · click a word to chart it and list messages">
         {many && (
           <div className="mb-2">
             <Segmented options={[{ id: -1, label: "Everyone" }, ...names.map((name, i) => ({ id: i, label: name }))]} value={cloudOf} onChange={setCloudOf} />
           </div>
         )}
-        {cloud.words.length ? <WordCloud words={cloud.words} people={cloud.people} names={cloud.names} onSelect={chart} /> : <p className="text-sm text-zinc-500">No words in this period.</p>}
+        {cloud.words.length ? (
+          <WordCloud
+            words={cloud.words}
+            people={cloud.people}
+            names={cloud.names}
+            onSelect={(word) => chart(word, cloudPerson ? { participantId: cloudPerson.participantId } : undefined)}
+          />
+        ) : (
+          <p className="text-sm text-zinc-500">No words in this period.</p>
+        )}
       </ChartCard>
 
       <ChartCard title="Word over time">
@@ -206,7 +232,7 @@ function Words({ w, ctx }: { w: WordStats; ctx: TabContext }) {
                   <ol className="text-sm">
                     {p.distinctive.slice(0, PERSON_DISTINCTIVE).map((d) => (
                       <li key={d.word} className="flex justify-between gap-2 py-0.5">
-                        <button type="button" className="truncate hover:underline" onClick={() => chart(d.word)}>
+                        <button type="button" className="truncate hover:underline" onClick={() => chart(d.word, { participantId: p.participantId })}>
                           {d.word}
                         </button>
                         <span className="text-xs text-zinc-500 tabular-nums">{num(d.count)}</span>
@@ -281,7 +307,16 @@ function Words({ w, ctx }: { w: WordStats; ctx: TabContext }) {
             <tbody>
               {w.categories.map((c) => (
                 <tr key={c.category} className="border-t border-zinc-100 text-right dark:border-zinc-800/70">
-                  <td className="py-1 pr-3 text-left">{CATEGORY_LABELS[c.category]}</td>
+                  <td className="py-1 pr-3 text-left">
+                    <button
+                      type="button"
+                      className="hover:underline"
+                      disabled={c.total === 0}
+                      onClick={() => ctx.drill({ kind: "category", category: c.category }, CATEGORY_LABELS[c.category])}
+                    >
+                      {CATEGORY_LABELS[c.category]}
+                    </button>
+                  </td>
                   {many && c.byPerson.map((v, p) => <td key={ids[p]} className="px-2">{num(scaled(v, w.people[p].messages, per))}</td>)}
                   <td className="px-2">{num(c.total)}</td>
                   <td className="max-w-64 truncate pl-3 text-left text-zinc-500">{c.topTerms.slice(0, 5).map((t) => t.word).join(", ") || "–"}</td>
@@ -355,7 +390,22 @@ function Timeline({ ctx, query, ids, names }: { ctx: TabContext; query: string; 
       </p>
       {t.months.length > 1 ? (
         <>
-          <LineChart values={t.months.map((m) => m.total)} lines={lines} label={(i) => formatMonthIndex(t.months[i].month)} />
+          <LineChart
+            values={t.months.map((m) => m.total)}
+            lines={lines}
+            label={(i) => formatMonthIndex(t.months[i].month)}
+            onSelect={(i) => {
+              const month = t.months[i];
+              if (month.total === 0) return;
+              const phrase = t.query.length > 1;
+              const label = t.query.join(" ");
+              ctx.drill(
+                phrase ? { kind: "phrase", phrase: label } : { kind: "word", word: label },
+                `“${label}” · ${formatMonthIndex(month.month)}`,
+                { filter: monthFilter(ctx.filter, month.month), terms: t.query },
+              );
+            }}
+          />
           {many && <Legend items={[{ name: "Total", color: "bg-zinc-700 dark:bg-zinc-200" }, ...ids.map((id, i) => ({ name: names[i], color: avatarColor(id) }))]} />}
         </>
       ) : (

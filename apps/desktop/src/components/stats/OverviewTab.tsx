@@ -64,7 +64,7 @@ function Overview({ o, ctx }: { o: OverviewStats; ctx: TabContext }) {
       </ChartCard>
 
       {o.months.length > 1 && (
-        <ChartCard title="Messages per month">
+        <ChartCard title="Messages per month" note="click a month to list its messages">
           <LineChart
             values={o.months.map((m) => m.total)}
             lines={
@@ -79,6 +79,7 @@ function Overview({ o, ctx }: { o: OverviewStats; ctx: TabContext }) {
                 : []
             }
             label={(i) => formatMonthIndex(o.months[i].month)}
+            onSelect={(i) => o.months[i].total > 0 && ctx.drill({ kind: "month", month: o.months[i].month }, formatMonthIndex(o.months[i].month))}
           />
           {o.people.length > 1 && (
             <Legend items={[{ name: "Total", color: "bg-zinc-700 dark:bg-zinc-200" }, ...o.people.map((p) => ({ name: nameOf(ctx.thread, p.participantId), color: avatarColor(p.participantId) }))]} />
