@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useApi, type StatsBounds, type ThreadSummary } from "../../api";
+import { threadTitle } from "../../lib/format";
+import { useDisplaySettings } from "../../lib/settings";
+import { getStatsSettings, SESSION_GAP_MAX, SESSION_GAP_MIN, setStatsSettings, useStatsSettings } from "../../lib/statsSettings";
+import { ActivityTab } from "./ActivityTab";
+import type { TabContext } from "./common";
+import { FilterBar } from "./FilterBar";
+import { MessagesTab } from "./MessagesTab";
+import { OverviewTab } from "./OverviewTab";
+import { periodRange, type Period } from "./period";
+import type { StatsCache } from "./useStats";
+
+const TABS = [
+  { id: "overview", label: "Overview" },
+  { id: "messages", label: "Messages" },
+  { id: "words", label: "Words & Emojis" },
+  { id: "activity", label: "Activity" },
+  { id: "interactions", label: "Interactions" },
+  { id: "records", label: "Records" },
+] as const;
+
+type Tab = (typeof TABS)[number]["id"];
+
+interface Props {
+  thread: ThreadSummary;
+  onBack: () => void;
+  /** Leaves statistics and opens the chat centred on a message. */
+  onOpenMessage: (sortKey: number) => void;
+}
+
+export function StatsView({ thread, onBack, onOpenMessage }: Props) {
+  const api = useApi();
+  useDisplaySettings();
+  const settings = useStatsSettings();
+  const [tab, setTab] = useState<Tab>("overview");
+  const [period, setPeriod] = useState<Period>({ kind: "all" });
+  const [selected, setSelected] = useState<number[]>(() => thread.participants.map((p) => p.id));
+  const [bounds, setBounds] = useState<StatsBounds | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const cache = useRef<StatsCache>(new Map()).current;
+
+  const { fromMinute, toMinute } = periodRange(period);
+  const everyone = selected.length === thread.participants.length;
+  const filter = useMemo(
+    () => ({ threadId: thread.id, fromMinute, toMinute, participantIds: everyone ? [] : selected }),
+    [thread.id, fromMinute, toMinute, everyone, selected],
+  );
+  const ctx: TabContext = {
+    api,
+    cache,
+    thread,
+    filter,
+    options: { sessionGapMin: settings.sessionGapMin },
+    perThousand: settings.perThousand,
+    onOpenMessage,
+  };
+
+  useEffect(() => {
+    let alive = true;
+    api.statsBounds(thread.id).then(
+      (b) => alive && setBounds(b),
+      (e) => alive && setError(String(e)),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api, thread.id]);
+
+  return (
+    <section className="flex min-w-0 flex-1 flex-col">
+      <header className="flex items-center gap-3 border-b border-zinc-200 px-5 py-3 dark:border-zinc-800">
+        <button className="rounded-lg px-2 py-1.5 text-sm text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800" onClick={onBack} title="Back to the chat">
+          ‹ Chat
+        </button>
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-[15px] font-semibold">Statistics · {threadTitle(thread)}</h1>
+          <p className="text-xs text-zinc-500">{bounds ? `${bounds.messages.toLocaleString()} messages` : "Everything is computed on this computer."}</p>
+        </div>
+        <SessionGapSetting value={settings.sessionGapMin} />
+      </header>
+
+      <FilterBar
+        thread={thread}
+        bounds={bounds}
+        period={period}
+        onPeriod={setPeriod}
+        selected={selected}
+        onSelected={setSelected}
+        perThousand={settings.perThousand}
+        onPerThousand={(perThousand) => setStatsSettings({ perThousand })}
+      />
+
+      <nav className="flex gap-1 border-b border-zinc-200 px-4 dark:border-zinc-800">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            className={`-mb-px border-b-2 px-3 py-2 text-sm ${
+              tab === t.id ? "border-indigo-600 font-medium text-indigo-600 dark:border-indigo-400 dark:text-indigo-400" : "border-transparent text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
+            }`}
+            onClick={() => setTab(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </nav>
+
+      <div className="flex-1 overflow-y-auto p-5">
+        {error ? (
+          <p className="text-sm text-red-500">{error}</p>
+        ) : tab === "overview" ? (
+          <OverviewTab ctx={ctx} />
+        ) : tab === "messages" ? (
+          <MessagesTab ctx={ctx} />
+        ) : tab === "activity" ? (
+          <ActivityTab ctx={ctx} />
+        ) : (
+          <ComingSoon />
+        )}
+      </div>
+    </section>
+  );
+}
+
+function ComingSoon() {
+  return <p className="py-16 text-center text-sm text-zinc-500">Coming soon.</p>;
+}
+
+function SessionGapSetting({ value }: { value: number }) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(String(value));
+  const root = useRef<HTMLDivElement>(null);
+
+  useEffect(() => setDraft(String(value)), [value]);
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (e: MouseEvent) => {
+      if (!root.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onPointer);
+    return () => document.removeEventListener("mousedown", onPointer);
+  }, [open]);
+
+  const commit = () => {
+    setStatsSettings({ sessionGapMin: Number(draft) });
+    setDraft(String(getStatsSettings().sessionGapMin));
+  };
+
+  return (
+    <div className="relative" ref={root}>
+      <button
+        className="rounded-lg px-3 py-1.5 text-sm text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
+        onClick={() => setOpen((o) => !o)}
+        title="Statistics settings"
+      >
+        Settings
+      </button>
+      {open && (
+        <div className="absolute top-full right-0 z-30 mt-1 w-64 rounded-xl border border-zinc-200 bg-white p-3 text-xs shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
+          <label className="flex items-center justify-between gap-2 font-medium">
+            Session gap (minutes)
+            <input
+              type="number"
+              min={SESSION_GAP_MIN}
+              max={SESSION_GAP_MAX}
+              className="w-20 rounded-md bg-zinc-100 px-2 py-1 text-right outline-none focus:ring-2 focus:ring-indigo-500 dark:bg-zinc-800"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onBlur={commit}
+              onKeyDown={(e) => e.key === "Enter" && commit()}
+            />
+          </label>
+          <p className="mt-2 leading-relaxed text-zinc-500">A silence longer than this starts a new conversation session. Used for sessions, their length and the longest gap.</p>
+        </div>
+      )}
+    </div>
+  );
+}

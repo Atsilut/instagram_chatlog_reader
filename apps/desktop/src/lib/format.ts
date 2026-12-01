@@ -160,6 +160,47 @@ export function formatSample(language: AppLanguage, timeStyle: TimeStyle): strin
   return `${timelineDate(date, language, timeStyle, true)}, ${clock(dateParts(date, language, timeStyle))}`;
 }
 
+/** A span of whole minutes, such as "45 min", "2h 5m" or "3d 4h". Exports have minute precision. */
+export function formatDuration(minutes: number): string {
+  if (minutes < 1) return "under 1 min";
+  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 1440) {
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    return m ? `${h}h ${m}m` : `${h}h`;
+  }
+  const d = Math.floor(minutes / 1440);
+  const h = Math.floor((minutes % 1440) / 60);
+  return h ? `${d}d ${h}h` : `${d}d`;
+}
+
+/** A time of day (minutes after midnight) in the current clock style. */
+export function formatMinuteOfDay(minuteOfDay: number): string {
+  const { language, timeStyle } = getDisplaySettings();
+  return clock(dateParts(minuteDate(minuteOfDay), language, timeStyle));
+}
+
+/** A short hour label for chart axes, such as "3 PM" or "15". */
+export function formatHour(hour: number): string {
+  const { language, timeStyle } = getDisplaySettings();
+  return new Intl.DateTimeFormat(LOCALE[language], { hour: "numeric", hourCycle: timeStyle === "uk" ? "h23" : "h12", timeZone: "UTC" }).format(
+    new Date(Date.UTC(1970, 0, 1, hour)),
+  );
+}
+
+/** A day number (days since 1970-01-01) as a timeline date with the year. */
+export function formatDayNumber(day: number): string {
+  const { language, timeStyle } = getDisplaySettings();
+  return timelineDate(minuteDate(day * 1440), language, timeStyle, true);
+}
+
+/** A month index (`year * 12 + month0`), such as "Jul 2025". */
+export function formatMonthIndex(index: number, withYear = true): string {
+  const { language } = getDisplaySettings();
+  const date = new Date(Date.UTC(Math.floor(index / 12), index % 12, 1));
+  return new Intl.DateTimeFormat(LOCALE[language], { month: "short", ...(withYear ? { year: "numeric" } : {}), timeZone: "UTC" }).format(date);
+}
+
 export function personName(p: ParticipantInfo | undefined): string {
   if (!p) return "Unknown";
   return p.alias ?? p.displayName;
@@ -180,9 +221,16 @@ export function initials(name: string): string {
 }
 
 const PALETTE = ["bg-rose-500", "bg-amber-500", "bg-emerald-500", "bg-sky-500", "bg-violet-500", "bg-fuchsia-500", "bg-teal-500"];
+/** Same order as PALETTE; written out so Tailwind keeps the classes. */
+const FILLS = ["fill-rose-500", "fill-amber-500", "fill-emerald-500", "fill-sky-500", "fill-violet-500", "fill-fuchsia-500", "fill-teal-500"];
 
 export function avatarColor(seed: number): string {
   return PALETTE[Math.abs(seed) % PALETTE.length];
+}
+
+/** SVG fill for a person's chart series, matching their avatar colour. */
+export function seriesFill(participantId: number): string {
+  return FILLS[Math.abs(participantId) % FILLS.length];
 }
 
 export function previewText(t: ThreadSummary): string {

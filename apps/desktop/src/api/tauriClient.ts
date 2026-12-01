@@ -7,6 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { openPath, openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import type { ApiClient, Unlisten } from "./client";
 import type {
+  ActivityStats,
   DeepDone,
   DeepProgress,
   ImportFinished,
@@ -16,11 +17,15 @@ import type {
   LibraryInfo,
   MessageView,
   MessageWindow,
+  OverviewStats,
   ParticipantInfo,
   SearchFilters,
   SearchOrder,
   SearchQuery,
   SearchResponse,
+  StatsBounds,
+  StatsFilter,
+  StatsOptions,
   ThreadSummary,
 } from "./types";
 
@@ -118,6 +123,18 @@ export class TauriClient implements ApiClient {
 
   deepPage(order: SearchOrder, offset: number, limit: number): Promise<SearchResponse> {
     return invoke("deep_page", { order, offset, limit });
+  }
+
+  statsBounds(threadId: number): Promise<StatsBounds | null> {
+    return invoke("stats_bounds", { threadId });
+  }
+
+  statsOverview(filter: StatsFilter): Promise<OverviewStats> {
+    return invoke("stats_overview", { filter });
+  }
+
+  statsActivity(filter: StatsFilter, options: StatsOptions): Promise<ActivityStats> {
+    return invoke("stats_activity", { filter, options });
   }
 
   mediaUrl(storePath: string): string {
