@@ -750,3 +750,76 @@ fn responses_are_credited_to_the_selected_replier() {
     assert!(i.histogram.iter().all(|b| b.by_person.len() == 1));
     assert_eq!(i.people[0].responses.slowest.unwrap().minutes, 1);
 }
+
+#[test]
+fn group_chat_turn_taking() {
+    let tmp = tempfile::tempdir().unwrap();
+    let long = "on my way now, I will be there in about ten minutes";
+    let (lib, id) = chat(
+        tmp.path(),
+        "trip_222",
+        "Weekend trip",
+        &[
+            m("Ann", "Jul 02, 2025 9:00 am", "anyone up?"),
+            m("Ann", "Jul 02, 2025 9:01 am", "hello"),
+            m(ME, "Jul 02, 2025 9:05 am", "yes"),
+            m("Cat", "Jul 02, 2025 9:06 am", "me too"),
+            m(ME, "Jul 02, 2025 11:00 am", "lunch?"),
+            m("Cat", "Jul 02, 2025 11:02 am", "sure"),
+            m("Cat", "Jul 02, 2025 11:03 am", "where"),
+            m("Cat", "Jul 02, 2025 11:04 am", "when"),
+            m("Cat", "Jul 02, 2025 2:00 pm", "here"),
+            m("Ann", "Jul 02, 2025 2:10 pm", long),
+        ],
+    );
+    let ann = person(&lib, id, "Ann");
+    let bob = person(&lib, id, ME);
+    let cat = person(&lib, id, "Cat");
+    let i = stats::interactions(lib.conn(), &whole(id), &Default::default()).unwrap();
+    let of = |pid: i64| i.people.iter().find(|p| p.participant_id == pid).unwrap();
+
+    assert_eq!(i.sessions, 3);
+    let starts: Vec<(i64, i64)> = [ann, bob, cat]
+        .iter()
+        .map(|&p| (of(p).initiated, of(p).ended))
+        .collect();
+    assert_eq!(starts, vec![(1, 1), (1, 0), (1, 2)]);
+    assert_eq!(of(ann).initiation_share, 1.0 / 3.0);
+
+    assert_eq!(
+        (of(ann).runs, of(ann).double_texts, of(ann).consecutive),
+        (2, 1, 1)
+    );
+    assert_eq!((of(bob).runs, of(bob).double_texts), (2, 0));
+    assert_eq!(
+        (of(cat).runs, of(cat).double_texts, of(cat).consecutive),
+        (2, 1, 3)
+    );
+    assert_eq!(of(cat).avg_run, 2.5);
+    let run = i.longest_run.unwrap();
+    assert_eq!(
+        (run.participant_id, run.messages, run.minutes),
+        (cat, 4, 178)
+    );
+    let streak = i.longest_streak.unwrap();
+    assert_eq!(
+        (streak.participant_id, streak.messages, streak.minutes),
+        (cat, 3, 2)
+    );
+    assert_eq!(streak.start_minute, minute(2025, 7, 2, 11, 2));
+
+    assert_eq!(
+        (of(ann).questions, of(bob).questions, of(cat).questions),
+        (1, 1, 0)
+    );
+    assert_eq!(of(bob).question_share, 0.5);
+    assert_eq!((of(ann).messages, of(ann).received), (3, 7));
+    assert_eq!(of(cat).sent_received_ratio, 1.0);
+    assert_eq!(of(bob).sent_received_ratio, 0.25);
+
+    assert_eq!(i.responses.count, 5);
+    assert_eq!(i.long_reply_chars, 10);
+    assert_eq!((of(ann).short_replies, of(ann).long_replies), (0, 1));
+    assert_eq!((of(bob).short_replies, of(cat).short_replies), (2, 2));
+    assert_eq!(of(cat).long_replies, 0);
+}

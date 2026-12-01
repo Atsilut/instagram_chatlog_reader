@@ -62,7 +62,8 @@ impl SessionBuilder {
         }
     }
 
-    pub(crate) fn push(&mut self, ts_minute: i64, sort_key: i64) {
+    /// Adds the next message; returns whether it starts a new session.
+    pub(crate) fn push(&mut self, ts_minute: i64, sort_key: i64) -> bool {
         if let Some(cur) = self.current.as_mut() {
             let silence = ts_minute - cur.end_minute;
             if self.longest_gap.is_none_or(|g| silence > g.minutes) {
@@ -79,7 +80,7 @@ impl SessionBuilder {
                 cur.minutes = ts_minute - cur.start_minute;
                 cur.messages += 1;
                 cur.last_sort_key = sort_key;
-                return;
+                return false;
             }
             self.close();
         }
@@ -91,6 +92,7 @@ impl SessionBuilder {
             first_sort_key: sort_key,
             last_sort_key: sort_key,
         });
+        true
     }
 
     fn close(&mut self) {
@@ -146,6 +148,16 @@ mod tests {
         assert_eq!(s.avg_messages, 5.0 / 3.0);
         let gap = gap.unwrap();
         assert_eq!((gap.minutes, gap.from_minute, gap.to_minute), (18, 2, 20));
+    }
+
+    #[test]
+    fn push_reports_session_starts() {
+        let mut b = SessionBuilder::new(5);
+        let starts: Vec<bool> = [0, 3, 20, 25, 31]
+            .iter()
+            .map(|&m| b.push(m, m * 10_000))
+            .collect();
+        assert_eq!(starts, [true, false, true, false, true]);
     }
 
     #[test]

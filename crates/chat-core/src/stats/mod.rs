@@ -27,7 +27,7 @@ pub use emoji::{
 };
 pub use interactions::{
     interactions, HourResponses, Interactions, PersonInteractions, Response, ResponseBucket,
-    ResponseSummary,
+    ResponseSummary, Run,
 };
 pub use lexicon::{Category, Laugh};
 
