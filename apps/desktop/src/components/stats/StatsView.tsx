@@ -22,6 +22,7 @@ import { MessagesTab } from "./MessagesTab";
 import { OverviewTab } from "./OverviewTab";
 import { periodRange, type Period } from "./period";
 import type { StatsCache } from "./useStats";
+import { WordsTab } from "./WordsTab";
 
 const TABS = [
   { id: "overview", label: "Overview" },
@@ -128,6 +129,8 @@ export function StatsView({ thread, onBack, onOpenMessage }: Props) {
           <OverviewTab ctx={ctx} />
         ) : tab === "messages" ? (
           <MessagesTab ctx={ctx} />
+        ) : tab === "words" ? (
+          <WordsTab ctx={ctx} />
         ) : tab === "activity" ? (
           <ActivityTab ctx={ctx} />
         ) : (
