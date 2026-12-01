@@ -6,9 +6,11 @@
 //! Times are wall-clock minutes as printed in the export, so hours and weekdays are
 //! used exactly as stored.
 
+mod activity;
 mod calendar;
 mod overview;
 mod scan;
+mod sessions;
 mod text;
 
 use rusqlite::{params, Connection};
@@ -16,8 +18,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::{query, Result};
 
+pub use activity::{
+    activity, Activity, DayBounds, DayMinute, DayPoint, LateNight, Point, Streak, WeekSplit,
+    YearCount,
+};
 pub use overview::{overview, Bucket, MonthCount, Overview, PersonTotals, Totals};
 pub use scan::MediaCounts;
+pub use sessions::{Gap, SessionInfo, SessionStats};
 
 const DEFAULT_SESSION_GAP_MIN: i64 = 30;
 const MAX_SESSION_GAP_MIN: i64 = 24 * 60;

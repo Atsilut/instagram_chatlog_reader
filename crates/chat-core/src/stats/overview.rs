@@ -169,7 +169,7 @@ pub fn overview(conn: &Connection, filter: &StatsFilter) -> Result<Overview> {
     let mut first_minute = None;
     let mut last_minute = None;
 
-    scan::for_each(conn, filter, |row, selected| {
+    scan::for_each(conn, filter, scan::Detail::Full, |row, selected| {
         let Some(&p) = index.get(&row.participant_id).filter(|_| selected) else {
             return;
         };

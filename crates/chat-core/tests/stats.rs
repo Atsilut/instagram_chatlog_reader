@@ -178,6 +178,163 @@ fn group_chat_lists_every_participant() {
     assert!(o.months.iter().all(|m| m.by_person.len() == 3));
     assert!(o.length_histogram.iter().all(|b| b.by_person.len() == 3));
     assert_eq!(o.total.messages, 2);
+
+    let a = stats::activity(lib.conn(), &filter, &Default::default()).unwrap();
+    assert_eq!(a.people.len(), 3);
+    assert!(a.hourly.iter().all(|h| h.by_person.len() == 3));
+    assert!(a.days.iter().all(|d| d.by_person.len() == 3));
+    assert_eq!(a.late_night.by_person.len(), 3);
+}
+
+fn activity(lib: &Library, filter: &stats::StatsFilter, gap: i64) -> stats::Activity {
+    let options = stats::StatsOptions {
+        session_gap_min: gap,
+    };
+    stats::activity(lib.conn(), filter, &options).unwrap()
+}
+
+#[test]
+fn sessions_split_on_gaps_longer_than_threshold() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, id) = chat(
+        tmp.path(),
+        "joy_111",
+        "Joy",
+        &[
+            m("Joy", "Jul 01, 2025 9:00 am", "a"),
+            m(ME, "Jul 01, 2025 9:10 am", "b"),
+            m("Joy", "Jul 01, 2025 9:40 am", "c"),
+            m(ME, "Jul 01, 2025 10:11 am", "d"),
+            m("Joy", "Jul 01, 2025 10:12 am", "e"),
+        ],
+    );
+
+    let a = activity(&lib, &whole(id), 30);
+    assert_eq!(a.sessions.count, 2);
+    let longest = a.sessions.longest.unwrap();
+    assert_eq!((longest.minutes, longest.messages), (40, 3));
+    assert_eq!(longest.start_minute, minute(2025, 7, 1, 9, 0));
+    assert_eq!(a.sessions.avg_minutes, 20.5);
+    assert_eq!(a.sessions.avg_messages, 2.5);
+    let gap = a.longest_gap.unwrap();
+    assert_eq!(gap.minutes, 31);
+    assert_eq!(gap.from_minute, minute(2025, 7, 1, 9, 40));
+
+    let a = activity(&lib, &whole(id), 60);
+    assert_eq!(a.sessions.count, 1);
+    assert_eq!(a.sessions.longest.unwrap().minutes, 72);
+}
+
+#[test]
+fn streak_gap_and_active_days() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, id) = chat(
+        tmp.path(),
+        "joy_111",
+        "Joy",
+        &[
+            m("Joy", "Jul 01, 2025 9:00 am", "one"),
+            m(ME, "Jul 02, 2025 9:00 am", "two"),
+            m("Joy", "Jul 03, 2025 9:00 am", "three"),
+            m(ME, "Jul 03, 2025 10:00 pm", "late"),
+            m("Joy", "Jul 05, 2025 8:00 am", "five"),
+            m(ME, "Jul 06, 2025 9:00 am", "six"),
+        ],
+    );
+    let day = |d: u32| minute(2025, 7, d, 0, 0) / 1440;
+
+    let a = activity(&lib, &whole(id), 30);
+    let streak = a.streak.unwrap();
+    assert_eq!(
+        (streak.days, streak.first_day, streak.last_day),
+        (3, day(1), day(3))
+    );
+    assert_eq!(a.days.len(), 5);
+    let gap = a.longest_gap.unwrap();
+    assert_eq!(gap.from_minute, minute(2025, 7, 3, 22, 0));
+    assert_eq!(gap.to_minute, minute(2025, 7, 5, 8, 0));
+    assert_eq!(a.peak_days[0].day, day(3));
+    assert_eq!(a.peak_days[0].total, 2);
+    assert_eq!(
+        a.day_bounds.avg_first_minute,
+        Some((9 * 60 * 4 + 8 * 60) / 5)
+    );
+    let latest = a.day_bounds.latest_last.unwrap();
+    assert_eq!((latest.day, latest.minute_of_day), (day(3), 22 * 60));
+
+    let o = stats::overview(lib.conn(), &whole(id)).unwrap();
+    assert_eq!((o.span_days, o.active_days), (6, 5));
+}
+
+#[test]
+fn hours_weekdays_weekend_and_late_night() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, id) = chat(
+        tmp.path(),
+        "joy_111",
+        "Joy",
+        &[
+            m("Joy", "Jul 01, 2025 12:30 am", "night"),
+            m(ME, "Jul 01, 2025 4:59 am", "still up"),
+            m("Joy", "Jul 01, 2025 5:00 am", "morning"),
+            m(ME, "Jul 05, 2025 10:00 am", "saturday"),
+        ],
+    );
+
+    let a = activity(&lib, &whole(id), 30);
+    assert_eq!(a.hourly[0].total, 1);
+    assert_eq!(a.hourly[4].total, 1);
+    assert_eq!(a.hourly[5].total, 1);
+    assert_eq!(a.weekday[2].total, 3);
+    assert_eq!(a.weekday[6].total, 1);
+    assert_eq!(a.heatmap[2][0], 1);
+    assert_eq!(a.heatmap[6][10], 1);
+    assert_eq!(a.late_night.messages, 2);
+    assert_eq!(a.late_night.share, 0.5);
+    assert_eq!(
+        a.late_night.busiest_day,
+        Some(minute(2025, 7, 1, 0, 0) / 1440)
+    );
+    assert_eq!(a.weekend.weekend_messages, 1);
+    assert_eq!(a.weekend.weekday_messages, 3);
+    assert_eq!((a.weekend.weekday_days, a.weekend.weekend_days), (4, 1));
+    assert_eq!(a.peak_hours, vec![0, 4, 5]);
+    assert_eq!(a.years.len(), 1);
+    assert_eq!(a.years[0].year, 2025);
+}
+
+#[test]
+fn participant_filter_counts_selected_but_sessions_use_everyone() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, id) = chat(
+        tmp.path(),
+        "joy_111",
+        "Joy",
+        &[
+            m("Joy", "Jul 01, 2025 9:00 am", "hi there"),
+            m(ME, "Jul 01, 2025 9:20 am", "hello"),
+            m("Joy", "Jul 01, 2025 9:40 am", "ok"),
+        ],
+    );
+    let joy = person(&lib, id, "Joy");
+    let filter = stats::StatsFilter {
+        participant_ids: vec![joy],
+        ..whole(id)
+    };
+
+    let o = stats::overview(lib.conn(), &filter).unwrap();
+    assert_eq!(o.total.messages, 2);
+    assert_eq!(o.total.words, 3);
+    assert_eq!(o.people.len(), 1);
+    assert_eq!(o.people[0].participant_id, joy);
+    assert_eq!(o.people[0].share, 1.0);
+
+    let a = activity(&lib, &filter, 30);
+    assert_eq!(a.people, vec![joy]);
+    assert_eq!(a.hourly[9].total, 2);
+    assert_eq!(a.sessions.count, 1);
+    assert_eq!(a.sessions.longest.unwrap().messages, 3);
+    assert_eq!(a.longest_gap.unwrap().minutes, 20);
 }
 
 #[test]
@@ -202,6 +359,14 @@ fn empty_range_returns_zeroes_without_nan() {
     assert!(o.months.is_empty());
     assert_eq!(o.people.len(), 2);
     serde_json::to_string(&o).unwrap();
+
+    let a = activity(&lib, &filter, 30);
+    assert!(a.days.is_empty() && a.months.is_empty() && a.years.is_empty());
+    assert_eq!(a.sessions, stats::SessionStats::default());
+    assert_eq!((a.longest_gap, a.streak), (None, None));
+    assert_eq!(a.late_night.share, 0.0);
+    assert!(a.peak_hours.is_empty());
+    serde_json::to_string(&a).unwrap();
 }
 
 #[test]

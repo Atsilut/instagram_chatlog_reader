@@ -76,9 +76,18 @@ impl MediaCounts {
     }
 }
 
+/// How much of each message to load.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Detail {
+    /// Sender and time only: text, media and links are left empty.
+    Time,
+    Full,
+}
+
 pub(crate) struct Row {
     pub participant_id: i64,
     pub ts_minute: i64,
+    pub sort_key: i64,
     pub kind: Kind,
     pub text: Option<String>,
     pub media: MediaCounts,
@@ -109,24 +118,31 @@ impl StatsFilter {
 pub(crate) fn for_each(
     conn: &Connection,
     filter: &StatsFilter,
+    detail: Detail,
     mut f: impl FnMut(&Row, bool),
 ) -> Result<()> {
     let (lo, hi) = filter.sort_key_range();
-    let mut stmt = conn.prepare_cached(
-        "SELECT m.participant_id, m.ts_minute, m.kind, m.text,
-                (SELECT group_concat(p.type) FROM message_parts p WHERE p.message_id = m.id),
-                (SELECT group_concat(p.url, char(10)) FROM message_parts p
-                  WHERE p.message_id = m.id AND p.type = 'link' AND p.url IS NOT NULL)
+    let details = match detail {
+        Detail::Time => "NULL, NULL, NULL",
+        Detail::Full => {
+            "m.text,
+             (SELECT group_concat(p.type) FROM message_parts p WHERE p.message_id = m.id),
+             (SELECT group_concat(p.url, char(10)) FROM message_parts p
+               WHERE p.message_id = m.id AND p.type = 'link' AND p.url IS NOT NULL)"
+        }
+    };
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT m.participant_id, m.ts_minute, m.sort_key, m.kind, {details}
          FROM messages m
          WHERE m.thread_id = ?1 AND m.kind != 'reaction_notice'
            AND m.sort_key BETWEEN ?2 AND ?3
-         ORDER BY m.sort_key",
-    )?;
+         ORDER BY m.sort_key"
+    ))?;
     let mut rows = stmt.query(params![filter.thread_id, lo, hi])?;
     while let Some(r) = rows.next()? {
-        let text: Option<String> = r.get(3)?;
-        let part_types: Option<String> = r.get(4)?;
-        let link_urls: Option<String> = r.get(5)?;
+        let text: Option<String> = r.get(4)?;
+        let part_types: Option<String> = r.get(5)?;
+        let link_urls: Option<String> = r.get(6)?;
 
         let mut media = MediaCounts::default();
         for t in part_types.as_deref().unwrap_or("").split(',') {
@@ -141,7 +157,8 @@ pub(crate) fn for_each(
         let row = Row {
             participant_id: r.get(0)?,
             ts_minute: r.get(1)?,
-            kind: Kind::parse(&r.get::<_, String>(2)?),
+            sort_key: r.get(2)?,
+            kind: Kind::parse(&r.get::<_, String>(3)?),
             links: seen.len() as u32,
             text,
             media,
