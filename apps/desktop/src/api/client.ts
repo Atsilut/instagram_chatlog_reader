@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type {
+  ActivityStats,
   DeepDone,
   DeepProgress,
   ImportFinished,
@@ -10,11 +11,15 @@ import type {
   LibraryInfo,
   MessageView,
   MessageWindow,
+  OverviewStats,
   ParticipantInfo,
   SearchFilters,
   SearchOrder,
   SearchQuery,
   SearchResponse,
+  StatsBounds,
+  StatsFilter,
+  StatsOptions,
   ThreadSummary,
 } from "./types";
 
@@ -56,6 +61,11 @@ export interface ApiClient {
   onDeepDone(cb: (d: DeepDone) => void): Promise<Unlisten>;
   /** A page of the latest deep search's matches so far. */
   deepPage(order: SearchOrder, offset: number, limit: number): Promise<SearchResponse>;
+
+  /** First and last message time of a chat; `null` when it has no messages. */
+  statsBounds(threadId: number): Promise<StatsBounds | null>;
+  statsOverview(filter: StatsFilter): Promise<OverviewStats>;
+  statsActivity(filter: StatsFilter, options: StatsOptions): Promise<ActivityStats>;
 
   /** URL for a stored media file (`storePath` is relative to the library root). */
   mediaUrl(storePath: string): string;

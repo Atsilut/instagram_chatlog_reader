@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use chat_core::import::{import, ImportOptions, ImportReport, Progress};
-use chat_core::library::{LibraryStats, SEARCH_INDEX_DIR};
+use chat_core::library::{LibraryStats, DB_FILE, SEARCH_INDEX_DIR};
 use chat_core::query::{self, HitView, MessageView, ParticipantInfo, ThreadSummary, Window};
 use chat_core::search::deep::{deep_search, sort_hits, DeepHit, DeepProgress};
 use chat_core::search::{Filters, IndexProgress, SearchIndex, SearchQuery, SortOrder};
+use chat_core::stats::{self, Activity, Bounds, Overview, StatsFilter, StatsOptions};
 use chat_core::Library;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -323,6 +324,49 @@ fn cancel_deep_search(state: State<'_, AppState>) -> CmdResult<()> {
     Ok(())
 }
 
+/// Runs a statistics query on a blocking thread with its own database connection, so a
+/// long scan neither stalls the async runtime nor holds the library lock that loading
+/// messages needs. `Library::open` is not used: it clears the media staging folder that
+/// a running import writes to.
+async fn on_stats_thread<T: Send + 'static>(
+    root: &Path,
+    f: impl FnOnce(&Path) -> chat_core::Result<T> + Send + 'static,
+) -> CmdResult<T> {
+    let db = root.join(DB_FILE);
+    tauri::async_runtime::spawn_blocking(move || f(&db))
+        .await
+        .map_err(err)?
+        .map_err(err)
+}
+
+#[tauri::command]
+async fn stats_bounds(state: State<'_, AppState>, thread_id: i64) -> CmdResult<Option<Bounds>> {
+    on_stats_thread(&state.root, move |db| {
+        stats::bounds(&chat_core::db::open(db)?, thread_id)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn stats_overview(state: State<'_, AppState>, filter: StatsFilter) -> CmdResult<Overview> {
+    on_stats_thread(&state.root, move |db| {
+        stats::overview(&chat_core::db::open(db)?, &filter)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn stats_activity(
+    state: State<'_, AppState>,
+    filter: StatsFilter,
+    options: StatsOptions,
+) -> CmdResult<Activity> {
+    on_stats_thread(&state.root, move |db| {
+        stats::activity(&chat_core::db::open(db)?, &filter, &options)
+    })
+    .await
+}
+
 /// Indexes queued messages on a background thread unless the indexer already runs.
 fn spawn_indexing(app: &AppHandle) {
     let state = app.state::<AppState>();
@@ -455,7 +499,10 @@ pub fn run() {
             start_deep_search,
             cancel_deep_search,
             start_import,
-            cancel_import
+            cancel_import,
+            stats_bounds,
+            stats_overview,
+            stats_activity
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
