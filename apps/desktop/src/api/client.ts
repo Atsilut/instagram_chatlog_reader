@@ -71,7 +71,7 @@ export interface ApiClient {
   statsActivity(filter: StatsFilter, options: StatsOptions): Promise<ActivityStats>;
   statsWords(filter: StatsFilter, options: StatsOptions): Promise<WordStats>;
   statsEmoji(filter: StatsFilter): Promise<EmojiStats>;
-  /** Monthly uses of a word, or of a phrase of up to four words. */
+  /** Monthly uses of a word, or of a phrase of up to six words. */
   statsWordTimeline(filter: StatsFilter, query: string): Promise<WordTimeline>;
 
   /** URL for a stored media file (`storePath` is relative to the library root). */

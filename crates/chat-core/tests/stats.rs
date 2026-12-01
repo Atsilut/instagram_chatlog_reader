@@ -500,21 +500,19 @@ fn distinctive_words_compare_with_everyone_else() {
     assert!(w.top_words.iter().all(|c| c.word != "dogs"));
     assert!(w.shared.is_empty());
 
-    // "cats are" also occurs on its own count; the shorter pieces of each four-word
-    // phrase only occur inside it.
+    // The two six-word phrases cover the message; shorter pieces only occur inside
+    // them, and two-word phrases are listed as bigrams only.
     let phrases: Vec<&str> = w.phrases.iter().map(|c| c.word.as_str()).collect();
     assert_eq!(
         phrases,
         vec![
-            "cats are",
-            "and cats are fun",
-            "are lovely and cats",
-            "cats are lovely and",
-            "lovely and cats are"
+            "are lovely and cats are fun",
+            "cats are lovely and cats are"
         ]
     );
-    assert_eq!(w.phrases[0].total, 10);
+    assert_eq!(w.phrases[0].total, 5);
     assert_eq!(w.bigrams[0].word, "cats are");
+    assert_eq!(w.bigrams[0].total, 10);
 }
 
 #[test]

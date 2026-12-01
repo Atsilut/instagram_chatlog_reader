@@ -399,7 +399,7 @@ export interface WordStats {
   topWords: WordCount[];
   bigrams: WordCount[];
   trigrams: WordCount[];
-  /** Repeated 2-4 word phrases, without shorter ones that only occur inside them. */
+  /** Repeated phrases of 3 to 6 words, without shorter ones that only occur inside them. */
   phrases: WordCount[];
   /** Words everyone used, by the smallest count of any person. */
   shared: WordCount[];

@@ -22,7 +22,9 @@ const TOP_WORDS: usize = 150;
 const PERSON_TOP_WORDS: usize = 50;
 const TOP_GRAMS: usize = 50;
 /// Longest phrase looked for, in words.
-const MAX_GRAM: usize = 4;
+const MAX_GRAM: usize = 6;
+/// Shorter phrases are listed as bigrams only.
+const MIN_PHRASE_WORDS: usize = 3;
 const MIN_GRAM_COUNT: u32 = 2;
 const MIN_PHRASE_COUNT: u32 = 3;
 const DISTINCTIVE: usize = 25;
@@ -144,7 +146,7 @@ pub struct WordStats {
     pub top_words: Vec<WordCount>,
     pub bigrams: Vec<WordCount>,
     pub trigrams: Vec<WordCount>,
-    /// Repeated 2-4 word phrases, without shorter ones that only occur inside them.
+    /// Repeated phrases of 3 to 6 words, without shorter ones that only occur inside them.
     pub phrases: Vec<WordCount>,
     /// Words everyone used, by the smallest count of any person.
     pub shared: Vec<WordCount>,
@@ -526,7 +528,12 @@ pub fn words(conn: &Connection, filter: &StatsFilter, options: &StatsOptions) ->
         let mut v: Vec<(Gram, u32, String)> = grams
             .iter()
             .flatten()
-            .filter(|(g, &c)| c >= MIN_PHRASE_COUNT && !all_stop(g) && !inner.contains(*g))
+            .filter(|(g, &c)| {
+                c >= MIN_PHRASE_COUNT
+                    && gram_ids(g).len() >= MIN_PHRASE_WORDS
+                    && !all_stop(g)
+                    && !inner.contains(*g)
+            })
             .map(|(g, &c)| (*g, c, gram_text(g)))
             .collect();
         v.sort_by(|a, b| {

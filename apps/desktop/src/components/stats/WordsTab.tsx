@@ -247,7 +247,7 @@ function Words({ w, ctx }: { w: WordStats; ctx: TabContext }) {
         </ChartCard>
       )}
 
-      <ChartCard title="Phrases" note="repeated within single messages">
+      <ChartCard title="Phrases" note={grams === "phrases" ? "three to six words, used at least three times" : "repeated within single messages"}>
         <div className="mb-2">
           <Segmented
             options={[
