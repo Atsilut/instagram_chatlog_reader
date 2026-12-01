@@ -4,6 +4,7 @@ import type {
   ActivityStats,
   DeepDone,
   DeepProgress,
+  EmojiStats,
   ImportFinished,
   ImportProgress,
   IndexProgress,
@@ -21,6 +22,8 @@ import type {
   StatsFilter,
   StatsOptions,
   ThreadSummary,
+  WordStats,
+  WordTimeline,
 } from "./types";
 
 export type Unlisten = () => void;
@@ -66,6 +69,10 @@ export interface ApiClient {
   statsBounds(threadId: number): Promise<StatsBounds | null>;
   statsOverview(filter: StatsFilter): Promise<OverviewStats>;
   statsActivity(filter: StatsFilter, options: StatsOptions): Promise<ActivityStats>;
+  statsWords(filter: StatsFilter, options: StatsOptions): Promise<WordStats>;
+  statsEmoji(filter: StatsFilter): Promise<EmojiStats>;
+  /** Monthly uses of a word, or of a phrase of up to six words. */
+  statsWordTimeline(filter: StatsFilter, query: string): Promise<WordTimeline>;
 
   /** URL for a stored media file (`storePath` is relative to the library root). */
   mediaUrl(storePath: string): string;

@@ -4,7 +4,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useApi, type StatsBounds, type ThreadSummary } from "../../api";
 import { threadTitle } from "../../lib/format";
 import { useDisplaySettings } from "../../lib/settings";
-import { getStatsSettings, SESSION_GAP_MAX, SESSION_GAP_MIN, setStatsSettings, useStatsSettings } from "../../lib/statsSettings";
+import {
+  alwaysCountWord,
+  getStatsSettings,
+  hideWord,
+  resetWord,
+  SESSION_GAP_MAX,
+  SESSION_GAP_MIN,
+  setStatsSettings,
+  useStatsSettings,
+  type StatsSettings,
+} from "../../lib/statsSettings";
 import { ActivityTab } from "./ActivityTab";
 import type { TabContext } from "./common";
 import { FilterBar } from "./FilterBar";
@@ -12,6 +22,7 @@ import { MessagesTab } from "./MessagesTab";
 import { OverviewTab } from "./OverviewTab";
 import { periodRange, type Period } from "./period";
 import type { StatsCache } from "./useStats";
+import { WordsTab } from "./WordsTab";
 
 const TABS = [
   { id: "overview", label: "Overview" },
@@ -48,12 +59,16 @@ export function StatsView({ thread, onBack, onOpenMessage }: Props) {
     () => ({ threadId: thread.id, fromMinute, toMinute, participantIds: everyone ? [] : selected }),
     [thread.id, fromMinute, toMinute, everyone, selected],
   );
+  const options = useMemo(
+    () => ({ sessionGapMin: settings.sessionGapMin, extraStopWords: settings.extraStopWords, removedStopWords: settings.removedStopWords }),
+    [settings.sessionGapMin, settings.extraStopWords, settings.removedStopWords],
+  );
   const ctx: TabContext = {
     api,
     cache,
     thread,
     filter,
-    options: { sessionGapMin: settings.sessionGapMin },
+    options,
     perThousand: settings.perThousand,
     onOpenMessage,
   };
@@ -79,7 +94,7 @@ export function StatsView({ thread, onBack, onOpenMessage }: Props) {
           <h1 className="truncate text-[15px] font-semibold">Statistics · {threadTitle(thread)}</h1>
           <p className="text-xs text-zinc-500">{bounds ? `${bounds.messages.toLocaleString()} messages` : "Everything is computed on this computer."}</p>
         </div>
-        <SessionGapSetting value={settings.sessionGapMin} />
+        <SettingsPopover settings={settings} />
       </header>
 
       <FilterBar
@@ -114,6 +129,8 @@ export function StatsView({ thread, onBack, onOpenMessage }: Props) {
           <OverviewTab ctx={ctx} />
         ) : tab === "messages" ? (
           <MessagesTab ctx={ctx} />
+        ) : tab === "words" ? (
+          <WordsTab ctx={ctx} />
         ) : tab === "activity" ? (
           <ActivityTab ctx={ctx} />
         ) : (
@@ -128,9 +145,11 @@ function ComingSoon() {
   return <p className="py-16 text-center text-sm text-zinc-500">Coming soon.</p>;
 }
 
-function SessionGapSetting({ value }: { value: number }) {
+function SettingsPopover({ settings }: { settings: StatsSettings }) {
+  const value = settings.sessionGapMin;
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(String(value));
+  const [word, setWord] = useState("");
   const root = useRef<HTMLDivElement>(null);
 
   useEffect(() => setDraft(String(value)), [value]);
@@ -147,6 +166,12 @@ function SessionGapSetting({ value }: { value: number }) {
     setStatsSettings({ sessionGapMin: Number(draft) });
     setDraft(String(getStatsSettings().sessionGapMin));
   };
+  const addWord = (add: (w: string) => void) => {
+    if (!word.trim()) return;
+    add(word);
+    setWord("");
+  };
+  const button = "rounded-md px-2 py-1 font-medium text-indigo-600 hover:bg-indigo-50 disabled:opacity-40 dark:text-indigo-400 dark:hover:bg-indigo-500/10";
 
   return (
     <div className="relative" ref={root}>
@@ -158,7 +183,7 @@ function SessionGapSetting({ value }: { value: number }) {
         Settings
       </button>
       {open && (
-        <div className="absolute top-full right-0 z-30 mt-1 w-64 rounded-xl border border-zinc-200 bg-white p-3 text-xs shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
+        <div className="absolute top-full right-0 z-30 mt-1 w-80 rounded-xl border border-zinc-200 bg-white p-3 text-xs shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
           <label className="flex items-center justify-between gap-2 font-medium">
             Session gap (minutes)
             <input
@@ -173,8 +198,51 @@ function SessionGapSetting({ value }: { value: number }) {
             />
           </label>
           <p className="mt-2 leading-relaxed text-zinc-500">A silence longer than this starts a new conversation session. Used for sessions, their length and the longest gap.</p>
+
+          <div className="mt-3 border-t border-zinc-200 pt-3 dark:border-zinc-700">
+            <p className="font-medium">Stop words</p>
+            <p className="mt-1 leading-relaxed text-zinc-500">
+              Common English and Korean words (the, and, 그냥, 근데) are left out of word rankings, the word cloud and distinctive words. Hide more words, or count a built-in one after all.
+            </p>
+            <div className="mt-2 flex items-center gap-1">
+              <input
+                className="min-w-0 flex-1 rounded-md bg-zinc-100 px-2 py-1 outline-none focus:ring-2 focus:ring-indigo-500 dark:bg-zinc-800"
+                placeholder="A word"
+                value={word}
+                onChange={(e) => setWord(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && addWord(hideWord)}
+              />
+              <button className={button} disabled={!word.trim()} onClick={() => addWord(hideWord)}>
+                Hide
+              </button>
+              <button className={button} disabled={!word.trim()} onClick={() => addWord(alwaysCountWord)}>
+                Always count
+              </button>
+            </div>
+            <WordChips label="Hidden" words={settings.extraStopWords} />
+            <WordChips label="Always counted" words={settings.removedStopWords} />
+          </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function WordChips({ label, words }: { label: string; words: string[] }) {
+  if (!words.length) return null;
+  return (
+    <div className="mt-2">
+      <p className="text-zinc-500">{label}</p>
+      <div className="mt-1 flex flex-wrap gap-1">
+        {words.map((w) => (
+          <span key={w} className="flex items-center gap-1 rounded-full bg-zinc-100 py-0.5 pr-1 pl-2 dark:bg-zinc-800">
+            {w}
+            <button className="rounded-full px-1 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-800 dark:hover:bg-zinc-700 dark:hover:text-zinc-200" title={`Undo for “${w}”`} onClick={() => resetWord(w)}>
+              ×
+            </button>
+          </span>
+        ))}
+      </div>
     </div>
   );
 }

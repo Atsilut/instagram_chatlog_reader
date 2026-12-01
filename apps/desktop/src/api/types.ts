@@ -142,6 +142,10 @@ export interface StatsFilter {
 export interface StatsOptions {
   /** A silence longer than this starts a new conversation session. */
   sessionGapMin: number;
+  /** Words left out of word rankings on top of the built-in stop words. Missing means none. */
+  extraStopWords?: string[];
+  /** Built-in stop words that should be counted after all. Missing means none. */
+  removedStopWords?: string[];
 }
 
 export interface StatsBounds {
@@ -316,6 +320,164 @@ export interface ActivityStats {
   longestGap: Gap | null;
   streak: Streak | null;
   dayBounds: DayBounds;
+}
+
+/** A word or phrase counted for everyone and for each person. */
+export interface WordCount {
+  word: string;
+  total: number;
+  byPerson: number[];
+}
+
+export interface Term {
+  word: string;
+  count: number;
+}
+
+export interface Distinctive {
+  word: string;
+  count: number;
+  /** z-score of the log-odds ratio against everyone else; higher is more typical. */
+  score: number;
+}
+
+/** Messages by how they use capital letters; messages without cased letters are left out. */
+export interface Capitalization {
+  lowercase: number;
+  capitalized: number;
+  allCaps: number;
+  mixed: number;
+}
+
+export interface PersonWords {
+  participantId: number;
+  messages: number;
+  words: number;
+  uniqueWords: number;
+  /** Mean share of different words per sample of `sampleSize` words, 0..1; `null` below one sample. */
+  diversity: number | null;
+  topWords: Term[];
+  distinctive: Distinctive[];
+  /** Part of this person's different words (stop words aside) that everyone used. */
+  sharedShare: number;
+  capitalization: Capitalization;
+}
+
+export type WordCategory = "laughter" | "agreement" | "surprise" | "affection" | "intensifiers" | "abbreviations" | "slang";
+
+export interface CategoryCount {
+  category: WordCategory;
+  total: number;
+  byPerson: number[];
+  topTerms: WordCount[];
+}
+
+export interface WordRecord {
+  word: string;
+  /** In grapheme clusters. */
+  length: number;
+  uses: number;
+  participantId: number;
+  sortKey: number;
+}
+
+export interface RepeatRecord {
+  word: string;
+  count: number;
+  participantId: number;
+  sortKey: number;
+}
+
+/** Every `byPerson` list follows the order of `people`. */
+export interface WordStats {
+  totalWords: number;
+  uniqueWords: number;
+  /** Words per diversity sample, the same for everyone; `null` when nobody wrote enough. */
+  sampleSize: number | null;
+  people: PersonWords[];
+  /** Stop words left out. */
+  topWords: WordCount[];
+  bigrams: WordCount[];
+  trigrams: WordCount[];
+  /** Repeated phrases of 3 to 6 words, without shorter ones that only occur inside them. */
+  phrases: WordCount[];
+  /** Words everyone used, by the smallest count of any person. */
+  shared: WordCount[];
+  sharedWords: number;
+  categories: CategoryCount[];
+  longestWords: WordRecord[];
+  mostRepeated: RepeatRecord[];
+}
+
+export interface WordTimeline {
+  /** The query as counted: lowercased, squeezed and without Korean particles. */
+  query: string[];
+  total: number;
+  byPerson: number[];
+  months: MonthCount[];
+}
+
+/** An emoji, emoticon or punctuation mark counted for everyone and for each person. */
+export interface LabelCount {
+  label: string;
+  total: number;
+  byPerson: number[];
+}
+
+export interface DistinctiveEmoji {
+  emoji: string;
+  count: number;
+  score: number;
+}
+
+export interface PersonEmoji {
+  participantId: number;
+  messages: number;
+  emoji: number;
+  uniqueEmoji: number;
+  /** Different emoji per emoji used, 0..1. */
+  diversity: number;
+  messagesWithEmoji: number;
+  /** Part of this person's messages with at least one emoji, 0..1. */
+  emojiShare: number;
+  distinctive: DistinctiveEmoji[];
+}
+
+/** A word written with a letter held down, under its counted form. */
+export interface StretchedWord {
+  word: string;
+  /** The longest spelling seen, lowercased. */
+  longest: string;
+  total: number;
+  byPerson: number[];
+}
+
+export interface Expressions {
+  emoticons: LabelCount[];
+  /** `!`, `!!`, `?`, `??`, `?!` and `...`; a run of marks counts once. */
+  punctuation: LabelCount[];
+  stretched: StretchedWord[];
+  stretchedByPerson: number[];
+  /** Messages with at least three cased letters, all capitals. */
+  allCapsByPerson: number[];
+  /** Laughs by kind and the 😂 and 🤣 emoji, most used first. */
+  laughter: LabelCount[];
+}
+
+/** Every `byPerson` list follows the order of `people`. */
+export interface EmojiStats {
+  messages: number;
+  emoji: number;
+  uniqueEmoji: number;
+  diversity: number;
+  messagesWithEmoji: number;
+  emojiShare: number;
+  people: PersonEmoji[];
+  topEmoji: LabelCount[];
+  /** Runs of two or more emoji written together. */
+  sequences: LabelCount[];
+  months: MonthCount[];
+  expressions: Expressions;
 }
 
 export interface ImportProgress {

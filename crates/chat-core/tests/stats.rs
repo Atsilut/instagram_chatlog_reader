@@ -189,6 +189,7 @@ fn group_chat_lists_every_participant() {
 fn activity(lib: &Library, filter: &stats::StatsFilter, gap: i64) -> stats::Activity {
     let options = stats::StatsOptions {
         session_gap_min: gap,
+        ..Default::default()
     };
     stats::activity(lib.conn(), filter, &options).unwrap()
 }
@@ -388,4 +389,270 @@ fn bounds_ignore_reaction_notices() {
     assert_eq!(b.last_minute, minute(2025, 7, 2, 10, 0));
     assert_eq!(b.messages, 2);
     assert_eq!(stats::bounds(lib.conn(), id + 100).unwrap(), None);
+}
+
+fn stop_options(extra: &[&str], removed: &[&str]) -> stats::StatsOptions {
+    stats::StatsOptions {
+        extra_stop_words: extra.iter().map(|w| w.to_string()).collect(),
+        removed_stop_words: removed.iter().map(|w| w.to_string()).collect(),
+        ..Default::default()
+    }
+}
+
+fn top_words(w: &stats::WordStats) -> Vec<(&str, i64)> {
+    w.top_words
+        .iter()
+        .map(|c| (c.word.as_str(), c.total))
+        .collect()
+}
+
+#[test]
+fn top_words_skip_stop_words_and_reaction_notices() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, id) = chat(
+        tmp.path(),
+        "joy_111",
+        "Joy",
+        &[
+            m("Joy", "Jul 01, 2025 9:00 am", "The pizza is sooooo good"),
+            m(ME, "Jul 01, 2025 9:01 am", "pizza pizza PIZZA tonight"),
+            m("Joy", "Jul 01, 2025 9:02 am", "친구가 피자 좋아해"),
+            m(
+                ME,
+                "Jul 01, 2025 9:03 am",
+                "친구한테 피자 사줘 https://pizza.example/x",
+            ),
+            m("Joy", "Jul 01, 2025 9:04 am", "Reacted 😂 to your message"),
+            m(ME, "Jul 01, 2025 9:05 am", "Liked a message"),
+        ],
+    );
+    let w = stats::words(lib.conn(), &whole(id), &Default::default()).unwrap();
+    assert_eq!(
+        &top_words(&w)[..3],
+        &[("pizza", 4), ("친구", 2), ("피자", 2)]
+    );
+    assert!(top_words(&w)
+        .iter()
+        .all(|(word, _)| !["the", "is", "so"].contains(word)));
+    assert!(!top_words(&w).iter().any(|(word, _)| *word == "reacted"));
+    // Every word, stop words too, but not the URL.
+    assert_eq!(w.total_words, 15);
+
+    let joy = person(&lib, id, "Joy");
+    let bob = person(&lib, id, ME);
+    let pos = |pid| {
+        w.people
+            .iter()
+            .position(|p| p.participant_id == pid)
+            .unwrap()
+    };
+    assert_eq!(w.top_words[0].by_person[pos(joy)], 1);
+    assert_eq!(w.top_words[0].by_person[pos(bob)], 3);
+    assert_eq!(w.people[pos(bob)].messages, 3);
+    let repeat = &w.most_repeated[0];
+    assert_eq!((repeat.word.as_str(), repeat.count), ("pizza", 3));
+    assert_eq!(repeat.participant_id, bob);
+    // "pizza pizza PIZZA" is mixed; the Korean message has no cased letters.
+    assert_eq!(w.people[pos(bob)].capitalization.mixed, 1);
+    assert_eq!(w.people[pos(bob)].capitalization.lowercase, 0);
+    assert_eq!(w.people[pos(joy)].capitalization.capitalized, 1);
+
+    let shared: Vec<&str> = w.shared.iter().map(|c| c.word.as_str()).collect();
+    assert_eq!(shared, vec!["pizza", "친구", "피자"]);
+
+    let custom = stats::words(lib.conn(), &whole(id), &stop_options(&["Pizza"], &["the"])).unwrap();
+    assert!(!top_words(&custom).iter().any(|(word, _)| *word == "pizza"));
+    assert!(top_words(&custom).contains(&("the", 1)));
+}
+
+#[test]
+fn distinctive_words_compare_with_everyone_else() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut msgs = Vec::new();
+    for i in 0..5 {
+        let time = format!("Jul 0{}, 2025 9:00 am", i + 1);
+        msgs.push(m("Joy", &time, "cats are lovely and cats are fun"));
+        msgs.push(m(
+            ME,
+            &time.replace("9:00", "9:01"),
+            "dogs are lovely and dogs are fun",
+        ));
+    }
+    let (lib, id) = chat(tmp.path(), "joy_111", "Joy", &msgs);
+    let joy = person(&lib, id, "Joy");
+    let words_of = |w: &stats::WordStats, pid: i64| -> Vec<String> {
+        let p = w.people.iter().find(|p| p.participant_id == pid).unwrap();
+        p.distinctive.iter().map(|d| d.word.clone()).collect()
+    };
+
+    let w = stats::words(lib.conn(), &whole(id), &Default::default()).unwrap();
+    assert_eq!(words_of(&w, joy), vec!["cats"]);
+    assert_eq!(words_of(&w, person(&lib, id, ME)), vec!["dogs"]);
+
+    // Only Joy selected: still compared with Bob, who is not in the result.
+    let only_joy = stats::StatsFilter {
+        participant_ids: vec![joy],
+        ..whole(id)
+    };
+    let w = stats::words(lib.conn(), &only_joy, &Default::default()).unwrap();
+    assert_eq!(w.people.len(), 1);
+    assert_eq!(words_of(&w, joy), vec!["cats"]);
+    assert!(w.top_words.iter().all(|c| c.word != "dogs"));
+    assert!(w.shared.is_empty());
+
+    // The two six-word phrases cover the message; shorter pieces only occur inside
+    // them, and two-word phrases are listed as bigrams only.
+    let phrases: Vec<&str> = w.phrases.iter().map(|c| c.word.as_str()).collect();
+    assert_eq!(
+        phrases,
+        vec![
+            "are lovely and cats are fun",
+            "cats are lovely and cats are"
+        ]
+    );
+    assert_eq!(w.phrases[0].total, 5);
+    assert_eq!(w.bigrams[0].word, "cats are");
+    assert_eq!(w.bigrams[0].total, 10);
+}
+
+#[test]
+fn word_timeline_counts_each_month() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, id) = chat(
+        tmp.path(),
+        "joy_111",
+        "Joy",
+        &[
+            m("Joy", "Jan 10, 2025 9:00 am", "Good night, good night"),
+            m(ME, "Feb 10, 2025 9:00 am", "hello"),
+            m(ME, "Mar 10, 2025 9:00 am", "good niiiight!"),
+        ],
+    );
+    let t = stats::word_timeline(lib.conn(), &whole(id), "Good Night").unwrap();
+    assert_eq!(t.query, vec!["good", "night"]);
+    let months: Vec<(i32, i64)> = t.months.iter().map(|m| (m.month, m.total)).collect();
+    assert_eq!(
+        months,
+        vec![(2025 * 12, 2), (2025 * 12 + 1, 0), (2025 * 12 + 2, 1)]
+    );
+    assert_eq!(t.total, 3);
+
+    let t = stats::word_timeline(lib.conn(), &whole(id), "친구").unwrap();
+    assert_eq!(t.total, 0);
+    assert_eq!(t.months.len(), 3);
+}
+
+#[test]
+fn categories_count_laughter_and_korean_words() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, id) = chat(
+        tmp.path(),
+        "joy_111",
+        "Joy",
+        &[
+            m("Joy", "Jul 01, 2025 9:00 am", "ㅋㅋㅋㅋ 헐 대박"),
+            m(ME, "Jul 01, 2025 9:01 am", "hahaha lol 진짜"),
+        ],
+    );
+    let w = stats::words(lib.conn(), &whole(id), &Default::default()).unwrap();
+    let of = |c: stats::Category| w.categories.iter().find(|x| x.category == c).unwrap();
+    assert_eq!(w.categories.len(), 7);
+    assert_eq!(of(stats::Category::Laughter).total, 3);
+    assert_eq!(of(stats::Category::Surprise).total, 2);
+    assert_eq!(of(stats::Category::Intensifiers).total, 1);
+    assert_eq!(of(stats::Category::Abbreviations).total, 1);
+    let laughs: Vec<&str> = of(stats::Category::Laughter)
+        .top_terms
+        .iter()
+        .map(|t| t.word.as_str())
+        .collect();
+    assert_eq!(laughs, vec!["haha", "lol", "ㅋㅋ"]);
+}
+
+#[test]
+fn emoji_counts_share_and_expressions() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, id) = chat(
+        tmp.path(),
+        "joy_111",
+        "Joy",
+        &[
+            m("Joy", "Jan 10, 2025 9:00 am", "ㅋㅋㅋㅋ 😂😂 대박"),
+            m("Joy", "Jan 10, 2025 9:01 am", "WHAT ARE YOU DOING?!"),
+            m(ME, "Mar 10, 2025 9:00 am", "lol 😂 soooo good :) ❤"),
+            m(ME, "Mar 10, 2025 9:01 am", "no emoji here..."),
+            m("Joy", "Mar 10, 2025 9:02 am", "Reacted 😂 to your message"),
+        ],
+    );
+    let joy = person(&lib, id, "Joy");
+    let bob = person(&lib, id, ME);
+    let e = stats::emoji(lib.conn(), &whole(id)).unwrap();
+    let pos = |pid| {
+        e.people
+            .iter()
+            .position(|p| p.participant_id == pid)
+            .unwrap()
+    };
+
+    assert_eq!((e.messages, e.emoji, e.unique_emoji), (4, 4, 2));
+    assert_eq!(e.messages_with_emoji, 2);
+    assert_eq!(e.emoji_share, 0.5);
+    assert_eq!(e.top_emoji[0].label, "😂");
+    assert_eq!(e.top_emoji[0].total, 3);
+    assert_eq!(e.top_emoji[1].label, "❤️");
+    assert_eq!(e.people[pos(joy)].emoji, 2);
+    assert_eq!(e.people[pos(joy)].emoji_share, 0.5);
+    assert_eq!(e.people[pos(bob)].unique_emoji, 2);
+    assert_eq!(e.sequences.len(), 1);
+    assert_eq!(e.sequences[0].label, "😂😂");
+
+    let months: Vec<(i32, i64)> = e.months.iter().map(|m| (m.month, m.total)).collect();
+    assert_eq!(
+        months,
+        vec![(2025 * 12, 2), (2025 * 12 + 1, 0), (2025 * 12 + 2, 2)]
+    );
+
+    let x = &e.expressions;
+    let label = |v: &[stats::LabelCount], l: &str| v.iter().find(|c| c.label == l).map(|c| c.total);
+    assert_eq!(label(&x.emoticons, ":)"), Some(1));
+    assert_eq!(label(&x.punctuation, "?!"), Some(1));
+    assert_eq!(label(&x.punctuation, "..."), Some(1));
+    assert_eq!(x.all_caps_by_person[pos(joy)], 1);
+    assert_eq!(x.all_caps_by_person[pos(bob)], 0);
+    // ㅋㅋㅋㅋ is laughter, not a stretched word.
+    assert_eq!(x.stretched.len(), 1);
+    assert_eq!(x.stretched[0].word, "so");
+    assert_eq!(x.stretched[0].longest, "soooo");
+    assert_eq!(x.stretched_by_person[pos(bob)], 1);
+    assert_eq!(label(&x.laughter, "😂"), Some(3));
+    assert_eq!(label(&x.laughter, "ㅋㅋ"), Some(1));
+    assert_eq!(label(&x.laughter, "lol"), Some(1));
+    assert_eq!(x.laughter[0].label, "😂");
+}
+
+#[test]
+fn generated_text_is_left_out_of_text_statistics() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut msgs = Vec::new();
+    for i in 0..4 {
+        let time = format!("Jul 0{}, 2025 9:00 am", i + 1);
+        msgs.push(m("Joy", &time, "Joy sent an attachment."));
+        msgs.push(m(
+            ME,
+            &time.replace("9:00", "9:01"),
+            "You sent an attachment.",
+        ));
+    }
+    msgs.push(m("Joy", "Jul 09, 2025 9:00 am", "see you soon (edited)"));
+    let (lib, id) = chat(tmp.path(), "joy_111", "Joy", &msgs);
+
+    let o = stats::overview(lib.conn(), &whole(id)).unwrap();
+    assert_eq!(o.total.messages, 9);
+    assert_eq!(o.total.text_messages, 1);
+    assert_eq!(o.total.words, 3);
+
+    let w = stats::words(lib.conn(), &whole(id), &Default::default()).unwrap();
+    assert!(w.phrases.is_empty() && w.bigrams.is_empty());
+    let words: Vec<&str> = w.top_words.iter().map(|c| c.word.as_str()).collect();
+    assert_eq!(words, vec!["see", "soon"]);
 }

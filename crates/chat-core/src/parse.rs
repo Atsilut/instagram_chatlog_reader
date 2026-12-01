@@ -364,7 +364,7 @@ fn classify(text: Option<&str>, parts: &[Part]) -> MessageKind {
 }
 
 /// "You sent an attachment." or "{name} sent an attachment."
-fn is_attachment_placeholder(t: &str) -> bool {
+pub(crate) fn is_attachment_placeholder(t: &str) -> bool {
     t.ends_with(" sent an attachment.")
 }
 

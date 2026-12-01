@@ -228,9 +228,22 @@ export function avatarColor(seed: number): string {
   return PALETTE[Math.abs(seed) % PALETTE.length];
 }
 
+const STROKES = ["stroke-rose-500", "stroke-amber-500", "stroke-emerald-500", "stroke-sky-500", "stroke-violet-500", "stroke-fuchsia-500", "stroke-teal-500"];
+const TEXTS = ["text-rose-500", "text-amber-500", "text-emerald-500", "text-sky-500", "text-violet-500", "text-fuchsia-500", "text-teal-500"];
+
 /** SVG fill for a person's chart series, matching their avatar colour. */
 export function seriesFill(participantId: number): string {
   return FILLS[Math.abs(participantId) % FILLS.length];
+}
+
+/** SVG line colour for a person's chart series, matching their avatar colour. */
+export function seriesStroke(participantId: number): string {
+  return STROKES[Math.abs(participantId) % STROKES.length];
+}
+
+/** Text colour matching a person's avatar colour. */
+export function seriesText(participantId: number): string {
+  return TEXTS[Math.abs(participantId) % TEXTS.length];
 }
 
 export function previewText(t: ThreadSummary): string {
