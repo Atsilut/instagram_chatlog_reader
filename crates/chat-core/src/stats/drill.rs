@@ -71,6 +71,8 @@ pub enum DrillQuery {
         min: i64,
         max: i64,
     },
+    /// Every selected message in the filter; used to list one person's messages.
+    Messages,
 }
 
 impl DrillQuery {
@@ -157,6 +159,7 @@ impl<'q> Matcher<'q> {
                 first_sort_key,
                 last_sort_key,
             }) => (first_sort_key..=last_sort_key).contains(&row.sort_key),
+            Self::Time(&DrillQuery::Messages) => true,
             Self::Time(_) => false,
         }
     }

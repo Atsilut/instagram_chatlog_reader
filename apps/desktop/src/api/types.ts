@@ -686,7 +686,9 @@ export type DrillQuery =
   | { kind: "emoji"; emoji: string }
   | { kind: "category"; category: WordCategory }
   /** Replies that took `min..=max` minutes. */
-  | { kind: "responseBucket"; min: number; max: number };
+  | { kind: "responseBucket"; min: number; max: number }
+  /** Every selected message in the filter; used to list one person's messages. */
+  | { kind: "messages" };
 
 /** A conversation session with the messages each selected person wrote in it. */
 export interface SessionSummary extends SessionInfo {
