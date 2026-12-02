@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { formatSample } from "../lib/format";
-import { LANGUAGES, TIME_STYLES, computerTimeZone, setDisplaySettings, timeZoneGroups, useDisplaySettings } from "../lib/settings";
+import { LANGUAGES, TIME_STYLES, computerTimeZone, countryOfZone, setDisplaySettings, timeZoneCountries, useDisplaySettings, type AppLanguage } from "../lib/settings";
 import { Modal } from "./Modal";
 
 interface Props {
@@ -38,7 +38,7 @@ export function SettingsDialog({ onClose }: Props) {
           ))}
         </div>
       </section>
-      <TimezoneSection selected={timeZone} />
+      <TimezoneSection selected={timeZone} language={language} />
     </Modal>
   );
 }
@@ -56,53 +56,90 @@ function Choice({ selected, onClick, children }: { selected: boolean; onClick: (
   );
 }
 
-function TimezoneSection({ selected }: { selected: string | null }) {
-  const [query, setQuery] = useState(selected ?? "");
+function TimezoneSection({ selected, language }: { selected: string | null; language: AppLanguage }) {
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState<Set<string>>(() => {
+    const code = countryCodeOf(selected, language);
+    return new Set(code ? [code] : []);
+  });
   const q = query.trim().toLowerCase();
-  const groups = timeZoneGroups()
-    .map((group) => ({ ...group, zones: group.zones.filter((zone) => !q || zone.toLowerCase().includes(q)) }))
-    .filter((group) => group.zones.length > 0);
+  const countries = timeZoneCountries(language).flatMap((country) => {
+    if (!q || country.name.toLowerCase().includes(q)) return [country];
+    const places = country.places.filter((place) => place.label.toLowerCase().includes(q) || place.id.toLowerCase().includes(q));
+    return places.length ? [{ ...country, places }] : [];
+  });
+  const chosen = selected ? countryOfZone(selected, language) : null;
+  const automatic = countryOfZone(computerTimeZone(), language);
   const choose = (timeZone: string | null) => {
     setDisplaySettings({ timeZone });
-    setQuery(timeZone ?? "");
+    setQuery("");
+    const code = countryCodeOf(timeZone, language);
+    if (code) setOpen((current) => new Set(current).add(code));
+  };
+  const toggle = (code: string) => {
+    setOpen((current) => {
+      const next = new Set(current);
+      if (next.has(code)) next.delete(code);
+      else next.add(code);
+      return next;
+    });
   };
 
   return (
     <section className="mt-5">
       <h3 className="mb-2 text-sm font-semibold">Timezone</h3>
-      <p className="mb-3 text-xs text-zinc-500">Message times and statistics use this timezone. Automatic follows this computer.</p>
+      <p className="mb-3 text-xs text-zinc-500">
+        {chosen ? `${chosen.country} · ${chosen.place}` : `Automatic · ${automatic ? `${automatic.country} · ${automatic.place}` : computerTimeZone()}`}
+      </p>
       <input
         className="w-full rounded-md bg-zinc-100 px-2 py-2 text-sm outline-none dark:bg-zinc-900"
         value={query}
-        placeholder={`Automatic · ${computerTimeZone()}`}
+        placeholder="Search countries or cities"
         aria-label="Search timezones"
         onChange={(e) => setQuery(e.target.value)}
       />
-      <div className="mt-2 max-h-48 overflow-y-auto rounded-md border border-zinc-200 dark:border-zinc-700">
+      <div className="mt-2 max-h-56 overflow-y-auto rounded-md border border-zinc-200 dark:border-zinc-700">
         <ZoneRow selected={selected === null} onClick={() => choose(null)}>
-          Automatic · {computerTimeZone()}
+          Automatic
         </ZoneRow>
-        {groups.map((group) => (
-          <div key={group.region}>
-            <div className="px-2 pt-2 text-[11px] font-medium tracking-wide text-zinc-400 uppercase">{group.region}</div>
-            {group.zones.map((zone) => (
-              <ZoneRow key={zone} selected={selected === zone} onClick={() => choose(zone)}>
-                {zone}
-              </ZoneRow>
-            ))}
-          </div>
-        ))}
-        {groups.length === 0 && <p className="px-2 py-2 text-xs text-zinc-500">No matches</p>}
+        {countries.map((country) => {
+          const expanded = q !== "" || open.has(country.code);
+          return (
+            <div key={country.code}>
+              <button
+                type="button"
+                className="flex w-full items-center gap-2 px-2 py-1.5 text-left text-sm font-medium hover:bg-zinc-50 dark:hover:bg-zinc-800"
+                aria-expanded={expanded}
+                onClick={() => toggle(country.code)}
+              >
+                <span className="w-3 text-xs text-zinc-400">{expanded ? "▾" : "▸"}</span>
+                {country.name}
+              </button>
+              {expanded &&
+                country.places.map((place) => (
+                  <ZoneRow key={place.id} selected={selected === place.id} onClick={() => choose(place.id)} indented>
+                    {place.label}
+                  </ZoneRow>
+                ))}
+            </div>
+          );
+        })}
+        {countries.length === 0 && <p className="px-2 py-2 text-xs text-zinc-500">No matches</p>}
       </div>
     </section>
   );
 }
 
-function ZoneRow({ selected, onClick, children }: { selected: boolean; onClick: () => void; children: ReactNode }) {
+function countryCodeOf(zone: string | null, language: AppLanguage): string | undefined {
+  if (!zone) return undefined;
+  return timeZoneCountries(language).find((country) => country.places.some((place) => place.id === zone))?.code;
+}
+
+function ZoneRow({ selected, onClick, indented = false, children }: { selected: boolean; onClick: () => void; indented?: boolean; children: ReactNode }) {
   return (
     <button
       type="button"
-      className={`block w-full px-2 py-1.5 text-left text-sm ${selected ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300" : "hover:bg-zinc-50 dark:hover:bg-zinc-800"}`}
+      className={`block w-full py-1.5 text-left text-sm ${indented ? "pr-2 pl-7" : "px-2"} ${selected ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300" : "hover:bg-zinc-50 dark:hover:bg-zinc-800"}`}
       onClick={onClick}
     >
       {children}

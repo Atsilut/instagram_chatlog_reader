@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useEffect, useState } from "react";
+import { ZONE_COUNTRY } from "./zoneCountries";
 
 /** Month and weekday names. */
 export type AppLanguage = "en" | "ko" | "ja" | "es";
@@ -63,16 +64,56 @@ export function computerTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 }
 
-/** Zones grouped by the region before the first slash, for the settings search list. */
-export function timeZoneGroups(): { region: string; zones: string[] }[] {
-  const groups = new Map<string, string[]>();
-  for (const zone of supportedZones()) {
-    const region = zone.includes("/") ? zone.slice(0, zone.indexOf("/")) : "Other";
-    const list = groups.get(region);
-    if (list) list.push(zone);
-    else groups.set(region, [zone]);
+export interface TimeZonePlace {
+  /** IANA zone id, such as `Australia/Sydney`. */
+  id: string;
+  /** City or state, such as `Sydney`. */
+  label: string;
+}
+
+export interface TimeZoneCountry {
+  code: string;
+  name: string;
+  places: TimeZonePlace[];
+}
+
+function placeLabel(zone: string): string {
+  const slash = zone.indexOf("/");
+  const rest = slash === -1 ? zone : zone.slice(slash + 1);
+  return rest.replace(/_/g, " ").replace(/\//g, ", ");
+}
+
+/** Countries, each with the cities and states that keep their own clock. */
+export function timeZoneCountries(language: AppLanguage): TimeZoneCountry[] {
+  const regionNames = new Intl.DisplayNames([language], { type: "region" });
+  const supported = supportedZones();
+  const zones = supported.length ? supported : Object.keys(ZONE_COUNTRY);
+  const byCode = new Map<string, TimeZonePlace[]>();
+  for (const zone of zones) {
+    const country = ZONE_COUNTRY[zone];
+    const code = country ?? (zone.includes("/") ? `area:${zone.slice(0, zone.indexOf("/"))}` : "area:Other");
+    const place = { id: zone, label: placeLabel(zone) };
+    const list = byCode.get(code);
+    if (list) list.push(place);
+    else byCode.set(code, [place]);
   }
-  return [...groups.entries()].map(([region, zones]) => ({ region, zones }));
+  const countries: TimeZoneCountry[] = [];
+  for (const [code, places] of byCode) {
+    places.sort((a, b) => a.label.localeCompare(b.label, language));
+    const name = code.startsWith("area:") ? code.slice(5) : (regionNames.of(code) ?? code);
+    countries.push({ code, name, places });
+  }
+  countries.sort((a, b) => a.name.localeCompare(b.name, language));
+  return countries;
+}
+
+/** The country and place names for a zone, when the list contains it. */
+export function countryOfZone(zone: string, language: AppLanguage): { country: string; place: string } | null {
+  for (const country of timeZoneCountries(language)) {
+    const place = country.places.find((item) => item.id === zone);
+    if (place) return { country: country.name, place: place.label };
+  }
+  return null;
 }
 
 function load(): DisplaySettings {
