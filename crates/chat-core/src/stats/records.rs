@@ -63,9 +63,8 @@ pub struct DayWordRecord {
     pub sort_key: i64,
 }
 
-/// Each record is `None` when nothing in the period qualifies. Message and day
-/// records cover the selected people; conversations and silences use everyone's
-/// messages, as in the Activity tab.
+/// Each record is `None` when nothing in the period qualifies. Every record,
+/// including conversations and silences, covers the selected people.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Records {
@@ -191,10 +190,10 @@ pub fn records(conn: &Connection, filter: &StatsFilter, options: &StatsOptions) 
     let mut years: BTreeMap<i32, (i64, i64)> = BTreeMap::new();
 
     scan::for_each(conn, filter, Detail::Full, |row, selected| {
-        sessions.push(row.ts_minute, row.sort_key);
         if !selected {
             return;
         }
+        sessions.push(row.ts_minute, row.sort_key);
         let today = day_of(row.ts_minute);
         if day.as_ref().is_none_or(|d| d.day != today) {
             if let Some(done) = day.replace(Day::new(today, row.sort_key)) {

@@ -128,7 +128,7 @@ function Interactions({ i, ctx }: { i: InteractionStats; ctx: TabContext }) {
         <h3 className="mb-2 flex items-baseline gap-2 text-sm font-semibold">
           Turn-taking
           <span className="text-xs font-normal text-zinc-500">
-            a new conversation starts after {formatDuration(ctx.options.sessionGapMin)} of silence{ctx.filter.participantIds.length > 0 ? " · conversations include everyone" : ""}
+            a new conversation starts after {formatDuration(ctx.options.sessionGapMin)} of silence
           </span>
         </h3>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">

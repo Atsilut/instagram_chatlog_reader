@@ -123,9 +123,9 @@ pub struct Activity {
     pub peak_days: Vec<DayPoint>,
     pub weekend: WeekSplit,
     pub late_night: LateNight,
-    /// Built from everyone's messages, whatever the participant selection.
+    /// Split from the selected people's messages.
     pub sessions: SessionStats,
-    /// Built from everyone's messages, whatever the participant selection.
+    /// The longest silence between the selected people's messages.
     pub longest_gap: Option<Gap>,
     pub streak: Option<Streak>,
     pub day_bounds: DayBounds,
@@ -167,7 +167,9 @@ pub fn activity(
     let mut total = 0i64;
 
     scan::for_each(conn, filter, Detail::Time, |row, selected| {
-        sessions.push(row.ts_minute, row.sort_key);
+        if selected {
+            sessions.push(row.ts_minute, row.sort_key);
+        }
         let Some(&p) = index.get(&row.participant_id).filter(|_| selected) else {
             return;
         };

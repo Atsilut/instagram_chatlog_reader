@@ -148,7 +148,7 @@ function Activity({ a, ctx }: { a: ActivityStats; ctx: TabContext }) {
         <h3 className="mb-2 flex items-baseline gap-2 text-sm font-semibold">
           Conversations
           <span className="text-xs font-normal text-zinc-500">
-            a new one starts after {formatDuration(ctx.options.sessionGapMin)} of silence{ctx.filter.participantIds.length > 0 ? " · sessions include everyone" : ""}
+            a new one starts after {formatDuration(ctx.options.sessionGapMin)} of silence
           </span>
         </h3>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">

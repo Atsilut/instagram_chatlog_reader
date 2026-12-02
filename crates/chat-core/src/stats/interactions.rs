@@ -160,7 +160,7 @@ pub struct Interactions {
     pub histogram: Vec<ResponseBucket>,
     /// 24 entries, by the hour of the message being answered.
     pub by_hour: Vec<HourResponses>,
-    /// Conversation sessions, built from everyone's messages.
+    /// Conversation sessions among the selected people.
     pub sessions: i64,
     /// The run with the most messages.
     pub longest_run: Option<Run>,
@@ -428,15 +428,17 @@ pub fn interactions(
     scan::for_each(conn, filter, Detail::Text, |row, selected| {
         total_messages += 1;
         let person = person_of(row.participant_id).filter(|_| selected);
-        if sessions.push(row.ts_minute, row.sort_key) {
-            if let Some(q) = last_person {
-                each[q].ended += 1;
+        if selected {
+            if sessions.push(row.ts_minute, row.sort_key) {
+                if let Some(q) = last_person {
+                    each[q].ended += 1;
+                }
+                if let Some(p) = person {
+                    each[p].initiated += 1;
+                }
             }
-            if let Some(p) = person {
-                each[p].initiated += 1;
-            }
+            last_person = person;
         }
-        last_person = person;
 
         let clean = row
             .text

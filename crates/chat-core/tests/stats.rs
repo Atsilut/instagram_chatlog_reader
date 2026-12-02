@@ -305,7 +305,7 @@ fn hours_weekdays_weekend_and_late_night() {
 }
 
 #[test]
-fn participant_filter_counts_selected_but_sessions_use_everyone() {
+fn participant_filter_counts_sessions_from_the_selected_people() {
     let tmp = tempfile::tempdir().unwrap();
     let (lib, id) = chat(
         tmp.path(),
@@ -333,9 +333,10 @@ fn participant_filter_counts_selected_but_sessions_use_everyone() {
     let a = activity(&lib, &filter, 30);
     assert_eq!(a.people, vec![joy]);
     assert_eq!(a.hourly[9].total, 2);
-    assert_eq!(a.sessions.count, 1);
-    assert_eq!(a.sessions.longest.unwrap().messages, 3);
-    assert_eq!(a.longest_gap.unwrap().minutes, 20);
+    // Joy's two messages are 40 minutes apart, past the 30-minute gap.
+    assert_eq!(a.sessions.count, 2);
+    assert_eq!(a.sessions.longest.unwrap().messages, 1);
+    assert_eq!(a.longest_gap.unwrap().minutes, 40);
 }
 
 #[test]
@@ -1211,6 +1212,8 @@ fn session_list_agrees_with_activity_and_minute_ranges() {
         ..whole(id)
     };
     let list = stats::session_list(lib.conn(), &joy_only, &options).unwrap();
-    assert_eq!((list.people.len(), list.sessions.len()), (1, 3));
-    assert_eq!(list.sessions[2].by_person, vec![0]);
+    assert_eq!(list.people.len(), 1);
+    let joy_messages: Vec<i64> = list.sessions.iter().map(|s| s.info.messages).collect();
+    assert_eq!(joy_messages, vec![1, 1, 1]);
+    assert!(list.sessions.iter().all(|s| s.by_person == vec![1]));
 }
