@@ -39,12 +39,16 @@ function Activity({ a, ctx }: { a: ActivityStats; ctx: TabContext }) {
 
   const firstDay = a.days[0].day;
   const daily = Array.from({ length: a.days[a.days.length - 1].day - firstDay + 1 }, (_, i) => byDay.get(firstDay + i)?.total ?? 0);
+  const dayTimes = (day: number) => {
+    const point = byDay.get(day);
+    return point ? `${formatMinuteOfDay(point.firstMinuteOfDay)} – ${formatMinuteOfDay(point.lastMinuteOfDay)}` : undefined;
+  };
   const { sessions, longestGap, streak, weekend, lateNight, dayBounds } = a;
 
   return (
     <>
       <ChartCard title="Messages per day" note="click a day to list its messages">
-        <LineChart values={daily} label={(i) => formatDayNumber(firstDay + i)} onSelect={(i) => openDay(firstDay + i)} />
+        <LineChart values={daily} label={(i) => formatDayNumber(firstDay + i)} detail={(i) => dayTimes(firstDay + i)} onSelect={(i) => openDay(firstDay + i)} />
       </ChartCard>
 
       <ChartCard title="Calendar">
@@ -54,6 +58,7 @@ function Activity({ a, ctx }: { a: ActivityStats; ctx: TabContext }) {
           weekdayLabels={dayNames}
           monthLabel={(m) => formatMonthIndex(m, false)}
           dayLabel={formatDayNumber}
+          dayDetail={dayTimes}
           onSelect={openDay}
         />
       </ChartCard>

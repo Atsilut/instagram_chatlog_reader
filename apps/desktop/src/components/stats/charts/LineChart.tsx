@@ -27,6 +27,8 @@ interface Props {
   totalName?: string;
   height?: number;
   format?: (value: number) => string;
+  /** Extra text for the hovered point, such as the day's first and last message. */
+  detail?: (index: number) => string | undefined;
   onSelect?: (index: number) => void;
 }
 
@@ -36,7 +38,7 @@ const TOP = 18;
 const TICKS = 6;
 
 /** A filled line over time; hovering shows the nearest value. */
-export function LineChart({ values, label, lines = [], totalName = "Total", height = 180, format = compact, onSelect }: Props) {
+export function LineChart({ values, label, lines = [], totalName = "Total", height = 180, format = compact, detail, onSelect }: Props) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const peak = Math.max(0, ...values, ...lines.flatMap((l) => l.values));
@@ -104,7 +106,7 @@ export function LineChart({ values, label, lines = [], totalName = "Total", heig
               <circle cx={x(hover)} cy={y(values[hover])} r={3} className={split ? "fill-zinc-700 dark:fill-zinc-200" : "fill-indigo-500 dark:fill-indigo-400"} />
               {!split && (
                 <text x={width} y={11} textAnchor="end" className="fill-zinc-700 text-[11px] font-medium dark:fill-zinc-200">
-                  {`${label(hover)}: ${format(values[hover])}`}
+                  {`${label(hover)}: ${format(values[hover])}${detail?.(hover) ? ` · ${detail(hover)}` : ""}`}
                 </text>
               )}
             </g>
@@ -117,7 +119,10 @@ export function LineChart({ values, label, lines = [], totalName = "Total", heig
             <span>Hover over the chart to read each value.</span>
           ) : (
             <>
-              <span className="font-medium text-zinc-700 dark:text-zinc-200">{label(hover)}</span>
+              <span className="font-medium text-zinc-700 dark:text-zinc-200">
+                {label(hover)}
+                {detail?.(hover) ? ` · ${detail(hover)}` : ""}
+              </span>
               <span>
                 {totalName} {format(values[hover])}
               </span>
