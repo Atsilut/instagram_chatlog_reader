@@ -820,10 +820,31 @@ fn group_chat_turn_taking() {
     assert_eq!(of(bob).sent_received_ratio, 0.25);
 
     assert_eq!(i.responses.count, 5);
-    assert_eq!(i.long_reply_chars, 10);
-    assert_eq!((of(ann).short_replies, of(ann).long_replies), (0, 1));
+    assert_eq!(i.long_reply_words, 12);
+    assert_eq!((of(ann).short_replies, of(ann).long_replies), (0, 0));
     assert_eq!((of(bob).short_replies, of(cat).short_replies), (2, 2));
     assert_eq!(of(cat).long_replies, 0);
+}
+
+#[test]
+fn long_replies_exceed_the_reply_word_percentile() {
+    let tmp = tempfile::tempdir().unwrap();
+    let long = "one two three four five six seven eight nine ten";
+    let mut msgs = Vec::new();
+    for i in 0..10 {
+        msgs.push(m("Joy", &format!("Jul 01, 2025 9:{:02} am", i * 2), "hi"));
+        let reply = if i == 9 { long } else { "ok" };
+        msgs.push(m(ME, &format!("Jul 01, 2025 9:{:02} am", i * 2 + 1), reply));
+    }
+    let (lib, id) = chat(tmp.path(), "joy_111", "Joy", &msgs);
+    let joy = person(&lib, id, "Joy");
+    let bob = person(&lib, id, ME);
+    let i = stats::interactions(lib.conn(), &whole(id), &Default::default()).unwrap();
+    let of = |pid: i64| i.people.iter().find(|p| p.participant_id == pid).unwrap();
+
+    assert_eq!(i.long_reply_words, 1);
+    assert_eq!((of(bob).short_replies, of(bob).long_replies), (9, 1));
+    assert_eq!((of(joy).short_replies, of(joy).long_replies), (9, 0));
 }
 
 #[test]

@@ -140,7 +140,7 @@ function Interactions({ i, ctx }: { i: InteractionStats; ctx: TabContext }) {
             hint={runHint(i.longestStreak)}
             onClick={i.longestStreak ? () => open(i.longestStreak!.firstSortKey) : undefined}
           />
-          <StatCard label="Long reply" value={`> ${num(i.longReplyChars)} chars`} hint="longer than 90% of messages" />
+          <StatCard label="Long reply" value={`> ${num(i.longReplyWords)} words`} hint="longer than 90% of replies" />
         </div>
       </section>
 
@@ -198,7 +198,7 @@ function Interactions({ i, ctx }: { i: InteractionStats; ctx: TabContext }) {
                 <th className="px-2 font-medium" title="Replies of one to three words">
                   Short replies
                 </th>
-                <th className="pl-2 font-medium" title={`Replies over ${num(i.longReplyChars)} characters`}>
+                <th className="pl-2 font-medium" title={`Replies over ${num(i.longReplyWords)} words`}>
                   Long replies
                 </th>
               </tr>

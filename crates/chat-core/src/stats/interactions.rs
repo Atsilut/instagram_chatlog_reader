@@ -30,7 +30,7 @@ const REPLY_BUCKETS: [(i64, i64); 6] = [
     (361, i64::MAX),
 ];
 const SHORT_REPLY_WORDS: u32 = 3;
-/// A reply is long when it has more characters than this share of text messages.
+/// A reply is long when it has more words than this share of replies.
 const LONG_REPLY_PERCENTILE: f64 = 0.9;
 /// Hangul endings that ask a question without a question mark.
 const KO_QUESTION_ENDINGS: [&str; 5] = ["까요", "나요", "냐", "니", "까"];
@@ -154,7 +154,7 @@ pub struct PersonInteractions {
     pub question_share: f64,
     /// Text responses of one to three words.
     pub short_replies: i64,
-    /// Responses longer than `Interactions::long_reply_chars`.
+    /// Responses with more words than `Interactions::long_reply_words`.
     pub long_replies: i64,
 }
 
@@ -173,8 +173,8 @@ pub struct Interactions {
     pub longest_run: Option<Run>,
     /// The longest-lasting part of a run without a silence longer than the session gap.
     pub longest_streak: Option<Run>,
-    /// The 90th percentile of text message lengths, in characters.
-    pub long_reply_chars: u32,
+    /// The 90th percentile of reply word counts.
+    pub long_reply_words: u32,
     /// One entry per person, in the same order as every `by_person` list.
     pub people: Vec<PersonInteractions>,
 }
@@ -290,7 +290,7 @@ struct PersonAcc {
     longest_run: Option<Run>,
     questions: i64,
     short_replies: i64,
-    reply_chars: Vec<u32>,
+    reply_words: Vec<u32>,
 }
 
 /// Keeps `run` if it has more messages than `best`; the earlier one wins a tie.
@@ -428,7 +428,6 @@ pub fn interactions(
     let person_of = |id: i64| index.get(&id).copied().filter(|_| filter.selects(id));
     let mut pairer = ReplyPairer::new(options);
     let mut longest = Longest::default();
-    let mut lengths: Vec<u32> = Vec::new();
 
     scan::for_each(conn, filter, Detail::Text, |row, selected| {
         total_messages += 1;
@@ -451,9 +450,6 @@ pub fn interactions(
             .filter(|_| row.kind.has_text())
             .map(text::strip_urls);
         let measure = clean.as_deref().map(text::measure).unwrap_or_default();
-        if measure.chars > 0 {
-            lengths.push(measure.chars);
-        }
         if let Some(p) = person {
             each[p].messages += 1;
             if clean.as_deref().is_some_and(is_question) {
@@ -482,7 +478,7 @@ pub fn interactions(
         let acc = &mut each[p];
         acc.times.push(r);
         if measure.chars > 0 {
-            acc.reply_chars.push(measure.chars);
+            acc.reply_words.push(measure.words);
             if measure.words <= SHORT_REPLY_WORDS {
                 acc.short_replies += 1;
             }
@@ -501,7 +497,13 @@ pub fn interactions(
         close_run(o, sender, &mut each, &mut longest);
     }
     let (session_stats, _) = sessions.finish();
-    let long_reply_chars = percentile(&mut lengths, LONG_REPLY_PERCENTILE);
+    let long_reply_words = {
+        let mut counts: Vec<u32> = each
+            .iter()
+            .flat_map(|a| a.reply_words.iter().copied())
+            .collect();
+        percentile(&mut counts, LONG_REPLY_PERCENTILE)
+    };
 
     Ok(Interactions {
         response_max_min: cap,
@@ -521,7 +523,7 @@ pub fn interactions(
         sessions: session_stats.count,
         longest_run: longest.run,
         longest_streak: longest.streak,
-        long_reply_chars,
+        long_reply_words,
         people: people
             .iter()
             .zip(each)
@@ -545,9 +547,9 @@ pub fn interactions(
                     question_share: ratio(acc.questions, acc.messages),
                     short_replies: acc.short_replies,
                     long_replies: acc
-                        .reply_chars
+                        .reply_words
                         .iter()
-                        .filter(|&&c| c > long_reply_chars)
+                        .filter(|&&c| c > long_reply_words)
                         .count() as i64,
                     responses: acc.times.summary(),
                 }

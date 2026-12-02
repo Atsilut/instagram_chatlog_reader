@@ -555,7 +555,7 @@ export interface PersonInteractions {
   questionShare: number;
   /** Text responses of one to three words. */
   shortReplies: number;
-  /** Responses longer than `longReplyChars`. */
+  /** Responses with more words than `longReplyWords`. */
   longReplies: number;
 }
 
@@ -567,13 +567,13 @@ export interface InteractionStats {
   histogram: ResponseBucket[];
   /** 24 entries, by the hour of the message being answered. */
   byHour: HourResponses[];
-  /** Conversation sessions, built from everyone's messages. */
+  /** Conversation sessions among the selected people. */
   sessions: number;
   longestRun: Run | null;
   /** The longest-lasting part of a run without a silence longer than the session gap. */
   longestStreak: Run | null;
-  /** The 90th percentile of text message lengths, in characters. */
-  longReplyChars: number;
+  /** The 90th percentile of reply word counts. */
+  longReplyWords: number;
   people: PersonInteractions[];
 }
 
