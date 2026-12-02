@@ -14,6 +14,8 @@ interface Props {
   /** Labels for the rows, in display order. */
   rowLabels: string[];
   hourLabel: (hour: number) => string;
+  /** `weekday` is Sunday = 0; only called for cells with messages. */
+  onSelect?: (weekday: number, hour: number) => void;
 }
 
 const LEFT = 34;
@@ -21,7 +23,7 @@ const TOP = 14;
 const GAP = 2;
 
 /** Messages by weekday and hour; darker cells had more messages. */
-export function Heatmap({ matrix, rowOrder, rowLabels, hourLabel }: Props) {
+export function Heatmap({ matrix, rowOrder, rowLabels, hourLabel, onSelect }: Props) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const max = Math.max(1, ...matrix.flat());
   const cell = Math.max(4, Math.min(26, (width - LEFT) / 24 - GAP));
@@ -43,7 +45,16 @@ export function Heatmap({ matrix, rowOrder, rowLabels, hourLabel }: Props) {
                 {rowLabels[r]}
               </text>
               {matrix[wd].map((v, h) => (
-                <rect key={h} x={LEFT + h * (cell + GAP)} y={TOP + r * (cell + GAP)} width={cell} height={cell} rx={2} className={LEVELS[level(v)]}>
+                <rect
+                  key={h}
+                  x={LEFT + h * (cell + GAP)}
+                  y={TOP + r * (cell + GAP)}
+                  width={cell}
+                  height={cell}
+                  rx={2}
+                  className={`${LEVELS[level(v)]}${onSelect && v > 0 ? " cursor-pointer" : ""}`}
+                  onClick={onSelect && v > 0 ? () => onSelect(wd, h) : undefined}
+                >
                   <title>{`${rowLabels[r]} ${hourLabel(h)}: ${v.toLocaleString()}`}</title>
                 </rect>
               ))}

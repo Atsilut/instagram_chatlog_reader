@@ -93,6 +93,7 @@ pub(crate) enum Detail {
 }
 
 pub(crate) struct Row {
+    pub id: i64,
     pub participant_id: i64,
     pub ts_minute: i64,
     pub sort_key: i64,
@@ -141,7 +142,7 @@ pub(crate) fn for_each(
         }
     };
     let mut stmt = conn.prepare_cached(&format!(
-        "SELECT m.participant_id, m.ts_minute, m.sort_key, m.kind, {details}
+        "SELECT m.participant_id, m.ts_minute, m.sort_key, m.kind, {details}, m.id
          FROM messages m
          WHERE m.thread_id = ?1 AND m.kind != 'reaction_notice'
            AND m.sort_key BETWEEN ?2 AND ?3
@@ -164,6 +165,7 @@ pub(crate) fn for_each(
         seen.dedup();
 
         let row = Row {
+            id: r.get(7)?,
             participant_id: r.get(0)?,
             ts_minute: r.get(1)?,
             sort_key: r.get(2)?,

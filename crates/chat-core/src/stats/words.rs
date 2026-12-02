@@ -664,17 +664,31 @@ pub fn words(conn: &Connection, filter: &StatsFilter, options: &StatsOptions) ->
     })
 }
 
+/// The counted words of a word or phrase query, at most [`MAX_GRAM`] of them.
+pub(crate) fn query_words(query: &str) -> Vec<String> {
+    text::tokens(query)
+        .into_iter()
+        .take(MAX_GRAM)
+        .map(|t| t.word)
+        .collect()
+}
+
+/// How often `words` appear as consecutive counted words of `clean` (text without URLs).
+pub(crate) fn occurrences(clean: &str, words: &[String]) -> usize {
+    if words.is_empty() {
+        return 0;
+    }
+    let message: Vec<String> = text::tokens(clean).into_iter().map(|t| t.word).collect();
+    message.windows(words.len()).filter(|w| *w == words).count()
+}
+
 /// How often the selected people wrote `query` each month. A query of several words is
 /// matched as consecutive words of one message.
 pub fn word_timeline(conn: &Connection, filter: &StatsFilter, query: &str) -> Result<WordTimeline> {
     let people = people(conn, filter)?;
     let n = people.len();
     let index: HashMap<i64, usize> = people.iter().enumerate().map(|(i, &id)| (id, i)).collect();
-    let words: Vec<String> = text::tokens(query)
-        .into_iter()
-        .take(MAX_GRAM)
-        .map(|t| t.word)
-        .collect();
+    let words = query_words(query);
     let mut months: BTreeMap<i32, Vec<i64>> = BTreeMap::new();
 
     scan::for_each(conn, filter, scan::Detail::Text, |row, selected| {
@@ -687,14 +701,7 @@ pub fn word_timeline(conn: &Connection, filter: &StatsFilter, query: &str) -> Re
         let Some(raw) = row.text.as_deref().filter(|_| row.kind.has_text()) else {
             return;
         };
-        if words.is_empty() {
-            return;
-        }
-        let message: Vec<String> = text::tokens(&text::strip_urls(raw))
-            .into_iter()
-            .map(|t| t.word)
-            .collect();
-        slot[p] += message.windows(words.len()).filter(|w| *w == words).count() as i64;
+        slot[p] += occurrences(&text::strip_urls(raw), &words) as i64;
     })?;
 
     let months = dense_months(months, n);

@@ -45,3 +45,52 @@ export function yearsBetween(firstMinute: number, lastMinute: number): number[] 
 export function minuteIso(minute: number): string {
   return new Date(minute * MS_PER_MINUTE).toISOString().slice(0, 10);
 }
+
+/** A short label for a period choice. */
+export function periodLabel(p: Period): string {
+  switch (p.kind) {
+    case "all":
+      return "All time";
+    case "year":
+      return String(p.year);
+    case "month": {
+      const date = new Date(Date.UTC(p.year, p.month, 1));
+      return new Intl.DateTimeFormat(undefined, { month: "short", year: "numeric", timeZone: "UTC" }).format(date);
+    }
+    case "range":
+      return p.from && p.to ? `${p.from} – ${p.to}` : p.from || p.to || "Custom";
+  }
+}
+
+/**
+ * The same-length period just before `p`. For "all time" there is no natural pair,
+ * so the previous calendar year is suggested when bounds are known.
+ */
+export function periodBefore(p: Period, bounds: { firstMinute: number; lastMinute: number } | null): Period {
+  switch (p.kind) {
+    case "year":
+      return { kind: "year", year: p.year - 1 };
+    case "month": {
+      const month = p.month === 0 ? 11 : p.month - 1;
+      const year = p.month === 0 ? p.year - 1 : p.year;
+      return { kind: "month", year, month };
+    }
+    case "range": {
+      const from = isoMinute(p.from);
+      const to = isoMinute(p.to);
+      if (from === null || to === null) {
+        return bounds ? { kind: "year", year: new Date(bounds.lastMinute * MS_PER_MINUTE).getUTCFullYear() - 1 } : { kind: "year", year: new Date().getUTCFullYear() - 1 };
+      }
+      const length = to - from + 1;
+      const prevTo = from - 1;
+      const prevFrom = prevTo - length + 1;
+      return { kind: "range", from: minuteIso(prevFrom), to: minuteIso(prevTo) };
+    }
+    case "all": {
+      const year = bounds
+        ? new Date(bounds.lastMinute * MS_PER_MINUTE).getUTCFullYear() - 1
+        : new Date().getUTCFullYear() - 1;
+      return { kind: "year", year };
+    }
+  }
+}

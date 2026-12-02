@@ -2,15 +2,19 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 
-/** The rendered width of an element in pixels, kept up to date as it resizes. */
+/**
+ * The rendered width of an element in pixels, kept up to date as it resizes. A hidden
+ * element keeps its last width, so a page shown again has the same height at once.
+ */
 export function useWidth<T extends HTMLElement>() {
   const ref = useRef<T>(null);
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    setWidth(Math.floor(el.getBoundingClientRect().width));
-    const observer = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)));
+    const update = (w: number) => w > 0 && setWidth(Math.floor(w));
+    update(el.getBoundingClientRect().width);
+    const observer = new ResizeObserver(([entry]) => update(entry.contentRect.width));
     observer.observe(el);
     return () => observer.disconnect();
   }, []);

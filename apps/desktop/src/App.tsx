@@ -21,6 +21,8 @@ export default function App() {
   const [selected, setSelected] = useState<number | null>(null);
   /** What the main pane shows for the selected chat. */
   const [view, setView] = useState<"chat" | "stats">("chat");
+  /** The chat whose statistics stay open, hidden while its messages show. */
+  const [statsFor, setStatsFor] = useState<number | null>(null);
   const [importState, setImportState] = useState<ImportState | null>(null);
   const [importVisible, setImportVisible] = useState(false);
   const [peopleOpen, setPeopleOpen] = useState(false);
@@ -48,15 +50,22 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const keepStatsOnlyFor = (id: number) => setStatsFor((s) => (s === id ? s : null));
   const selectThread = (id: number) => {
     setSelected(id);
     setJump(null);
     setView("chat");
+    keepStatsOnlyFor(id);
   };
   const openHit = (threadId: number, sortKey: number) => {
     setSelected(threadId);
     setJump((j) => ({ threadId, sortKey, nonce: (j?.nonce ?? 0) + 1 }));
     setView("chat");
+    keepStatsOnlyFor(threadId);
+  };
+  const openStats = (id: number) => {
+    setStatsFor(id);
+    setView("stats");
   };
 
   const refresh = useCallback(async () => {
@@ -129,6 +138,7 @@ export default function App() {
         setJump(null);
         setView("chat");
       }
+      setStatsFor((s) => (s === id ? null : s));
       setThreads((list) => list?.filter((t) => t.id !== id) ?? null);
       setSelected((s) => (s === id ? (threads?.find((t) => t.id !== id && !t.hidden)?.id ?? null) : s));
     } catch (e) {
@@ -158,14 +168,16 @@ export default function App() {
             onDelete={setPendingDelete}
             importing={importState?.phase === "running" ? importState : null}
           />
-          {thread && view === "stats" ? (
+          {thread && statsFor === thread.id && (
             <StatsView
               key={`${thread.id}:${transcriptEpoch}`}
               thread={thread}
+              hidden={view !== "stats"}
               onBack={() => setView("chat")}
               onOpenMessage={(sortKey) => openHit(thread.id, sortKey)}
             />
-          ) : thread ? (
+          )}
+          {thread && view === "stats" ? null : thread ? (
             <ChatView
               key={`${thread.id}:${transcriptEpoch}`}
               thread={thread}
@@ -176,7 +188,7 @@ export default function App() {
                 setSearchAll(false);
                 setSearchOpen(true);
               }}
-              onStats={() => setView("stats")}
+              onStats={() => openStats(thread.id)}
               onLatest={() => setJump(null)}
               onSetHidden={() => void setHidden(thread.id, !thread.hidden)}
               onDelete={() => setPendingDelete(thread)}

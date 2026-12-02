@@ -11,6 +11,7 @@ import type {
   ComparisonStats,
   DeepDone,
   DeepProgress,
+  DrillQuery,
   EmojiStats,
   ImportFinished,
   ImportProgress,
@@ -27,6 +28,7 @@ import type {
   SearchOrder,
   SearchQuery,
   SearchResponse,
+  SessionList,
   StatsBounds,
   StatsFilter,
   StatsOptions,
@@ -165,6 +167,14 @@ export class TauriClient implements ApiClient {
 
   statsRecords(filter: StatsFilter, options: StatsOptions): Promise<RecordStats> {
     return invoke("stats_records", { filter, options });
+  }
+
+  statsDrill(filter: StatsFilter, query: DrillQuery, options: StatsOptions, offset: number, limit: number): Promise<SearchResponse> {
+    return invoke("stats_drill", { filter, query, options, offset, limit });
+  }
+
+  statsSessions(filter: StatsFilter, options: StatsOptions): Promise<SessionList> {
+    return invoke("stats_sessions", { filter, options });
   }
 
   mediaUrl(storePath: string): string {

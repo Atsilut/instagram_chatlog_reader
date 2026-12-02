@@ -73,8 +73,17 @@ function Interactions({ i, ctx }: { i: InteractionStats; ctx: TabContext }) {
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <ChartCard title="How long replies take">
-          <BarChart groups={i.histogram.map((b) => ({ label: bucketLabel(b), values: b.byPerson, title: bucketTitle(b) }))} series={series} labelWidth={44} markers={markers} />
+        <ChartCard title="How long replies take" note="click a bucket to list those replies">
+          <BarChart
+            groups={i.histogram.map((b) => ({ label: bucketLabel(b), values: b.byPerson, title: bucketTitle(b) }))}
+            series={series}
+            labelWidth={44}
+            markers={markers}
+            onSelect={(idx) => {
+              const b = i.histogram[idx];
+              if (b.total > 0) ctx.drill({ kind: "responseBucket", min: b.min, max: b.max }, `Replies · ${bucketTitle(b)}`);
+            }}
+          />
           {legend}
         </ChartCard>
         <ChartCard title="Average reply time by hour" note="hour of the message being answered">

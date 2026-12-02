@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+mod stats_cache;
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -11,11 +13,12 @@ use chat_core::query::{self, HitView, MessageView, ParticipantInfo, ThreadSummar
 use chat_core::search::deep::{deep_search, sort_hits, DeepHit, DeepProgress};
 use chat_core::search::{Filters, IndexProgress, SearchIndex, SearchQuery, SortOrder};
 use chat_core::stats::{
-    self, Activity, Bounds, Comparison, EmojiStats, Interactions, Overview, Records, StatsFilter,
-    StatsOptions, WordStats, WordTimeline,
+    self, Activity, Bounds, Comparison, DrillQuery, EmojiStats, Interactions, Overview, Records,
+    SessionList, StatsFilter, StatsOptions, WordStats, WordTimeline,
 };
 use chat_core::Library;
 use serde::{Deserialize, Serialize};
+use stats_cache::StatsCache;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 const IMPORT_PROGRESS: &str = "import://progress";
@@ -41,6 +44,8 @@ struct AppState {
     deep_gen: Arc<AtomicU64>,
     /// Matches of the latest deep search, kept so pages can be read in any order.
     deep_hits: Arc<Mutex<Vec<DeepHit>>>,
+    /// Cleared whenever an import finishes or a chat is deleted.
+    stats_cache: StatsCache,
 }
 
 type CmdResult<T> = Result<T, String>;
@@ -181,7 +186,9 @@ async fn set_hidden(state: State<'_, AppState>, thread_id: i64, hidden: bool) ->
 #[tauri::command]
 async fn delete_thread(state: State<'_, AppState>, thread_id: i64) -> CmdResult<()> {
     let lib = state.library.lock().map_err(err)?;
-    lib.delete_thread(&state.search, thread_id).map_err(err)
+    lib.delete_thread(&state.search, thread_id).map_err(err)?;
+    state.stats_cache.clear();
+    Ok(())
 }
 
 #[tauri::command]
@@ -342,6 +349,35 @@ async fn on_stats_thread<T: Send + 'static>(
         .map_err(err)
 }
 
+/// A cache key naming a statistics command and every argument it reads.
+fn stats_key(command: &str, args: impl Serialize) -> String {
+    serde_json::to_string(&(command, args)).expect("statistics arguments serialize")
+}
+
+/// [`on_stats_thread`], reusing the result of an earlier request with the same `key`
+/// until the library changes.
+async fn cached_stats_arc<T: Send + Sync + 'static>(
+    state: &AppState,
+    key: String,
+    f: impl FnOnce(&Path) -> chat_core::Result<T> + Send + 'static,
+) -> CmdResult<Arc<T>> {
+    if let Some(hit) = state.stats_cache.get::<T>(&key) {
+        return Ok(hit);
+    }
+    let generation = state.stats_cache.generation();
+    let value = Arc::new(on_stats_thread(&state.root, f).await?);
+    state.stats_cache.insert(key, generation, value.clone());
+    Ok(value)
+}
+
+async fn cached_stats<T: Clone + Send + Sync + 'static>(
+    state: &AppState,
+    key: String,
+    f: impl FnOnce(&Path) -> chat_core::Result<T> + Send + 'static,
+) -> CmdResult<T> {
+    Ok(T::clone(&*cached_stats_arc(state, key, f).await?))
+}
+
 #[tauri::command]
 async fn stats_bounds(state: State<'_, AppState>, thread_id: i64) -> CmdResult<Option<Bounds>> {
     on_stats_thread(&state.root, move |db| {
@@ -352,7 +388,8 @@ async fn stats_bounds(state: State<'_, AppState>, thread_id: i64) -> CmdResult<O
 
 #[tauri::command]
 async fn stats_overview(state: State<'_, AppState>, filter: StatsFilter) -> CmdResult<Overview> {
-    on_stats_thread(&state.root, move |db| {
+    let key = stats_key("overview", &filter);
+    cached_stats(&state, key, move |db| {
         stats::overview(&chat_core::db::open(db)?, &filter)
     })
     .await
@@ -364,7 +401,8 @@ async fn stats_activity(
     filter: StatsFilter,
     options: StatsOptions,
 ) -> CmdResult<Activity> {
-    on_stats_thread(&state.root, move |db| {
+    let key = stats_key("activity", (&filter, &options));
+    cached_stats(&state, key, move |db| {
         stats::activity(&chat_core::db::open(db)?, &filter, &options)
     })
     .await
@@ -376,7 +414,8 @@ async fn stats_words(
     filter: StatsFilter,
     options: StatsOptions,
 ) -> CmdResult<WordStats> {
-    on_stats_thread(&state.root, move |db| {
+    let key = stats_key("words", (&filter, &options));
+    cached_stats(&state, key, move |db| {
         stats::words(&chat_core::db::open(db)?, &filter, &options)
     })
     .await
@@ -384,7 +423,8 @@ async fn stats_words(
 
 #[tauri::command]
 async fn stats_emoji(state: State<'_, AppState>, filter: StatsFilter) -> CmdResult<EmojiStats> {
-    on_stats_thread(&state.root, move |db| {
+    let key = stats_key("emoji", &filter);
+    cached_stats(&state, key, move |db| {
         stats::emoji(&chat_core::db::open(db)?, &filter)
     })
     .await
@@ -396,7 +436,8 @@ async fn stats_word_timeline(
     filter: StatsFilter,
     query: String,
 ) -> CmdResult<WordTimeline> {
-    on_stats_thread(&state.root, move |db| {
+    let key = stats_key("word_timeline", (&filter, &query));
+    cached_stats(&state, key, move |db| {
         stats::word_timeline(&chat_core::db::open(db)?, &filter, &query)
     })
     .await
@@ -408,7 +449,8 @@ async fn stats_interactions(
     filter: StatsFilter,
     options: StatsOptions,
 ) -> CmdResult<Interactions> {
-    on_stats_thread(&state.root, move |db| {
+    let key = stats_key("interactions", (&filter, &options));
+    cached_stats(&state, key, move |db| {
         stats::interactions(&chat_core::db::open(db)?, &filter, &options)
     })
     .await
@@ -420,7 +462,8 @@ async fn stats_compare(
     filter: StatsFilter,
     options: StatsOptions,
 ) -> CmdResult<Comparison> {
-    on_stats_thread(&state.root, move |db| {
+    let key = stats_key("compare", (&filter, &options));
+    cached_stats(&state, key, move |db| {
         stats::compare(&chat_core::db::open(db)?, &filter, &options)
     })
     .await
@@ -432,8 +475,51 @@ async fn stats_records(
     filter: StatsFilter,
     options: StatsOptions,
 ) -> CmdResult<Records> {
-    on_stats_thread(&state.root, move |db| {
+    let key = stats_key("records", (&filter, &options));
+    cached_stats(&state, key, move |db| {
         stats::records(&chat_core::db::open(db)?, &filter, &options)
+    })
+    .await
+}
+
+/// A page of the messages behind a statistic. Every matching id is found once and
+/// kept, so later pages only load their messages.
+#[tauri::command]
+async fn stats_drill(
+    state: State<'_, AppState>,
+    filter: StatsFilter,
+    query: DrillQuery,
+    options: StatsOptions,
+    offset: usize,
+    limit: usize,
+) -> CmdResult<SearchResponse> {
+    let key = stats_key("drill", (&filter, &query, &options));
+    let ids = cached_stats_arc(&state, key, move |db| {
+        stats::drill(&chat_core::db::open(db)?, &filter, &options, &query)
+    })
+    .await?;
+    let page: Vec<i64> = ids
+        .iter()
+        .skip(offset)
+        .take(limit.clamp(1, MAX_PAGE))
+        .copied()
+        .collect();
+    let lib = state.library.lock().map_err(err)?;
+    Ok(SearchResponse {
+        total: ids.len(),
+        hits: query::messages_by_ids(lib.conn(), &page).map_err(err)?,
+    })
+}
+
+#[tauri::command]
+async fn stats_sessions(
+    state: State<'_, AppState>,
+    filter: StatsFilter,
+    options: StatsOptions,
+) -> CmdResult<SessionList> {
+    let key = stats_key("sessions", (&filter, &options));
+    cached_stats(&state, key, move |db| {
+        stats::session_list(&chat_core::db::open(db)?, &filter, &options)
     })
     .await
 }
@@ -512,9 +598,11 @@ fn start_import(app: AppHandle, state: State<'_, AppState>, paths: Vec<String>) 
                 cancelled: false,
             },
         };
-        if let Ok(mut running) = app.state::<AppState>().import.lock() {
+        let state = app.state::<AppState>();
+        if let Ok(mut running) = state.import.lock() {
             *running = None;
         }
+        state.stats_cache.clear();
         let _ = app.emit(IMPORT_FINISHED, finished);
         spawn_indexing(&app);
     });
@@ -553,6 +641,7 @@ pub fn run() {
                 deep: Mutex::new(None),
                 deep_gen: Arc::new(AtomicU64::new(0)),
                 deep_hits: Arc::new(Mutex::new(Vec::new())),
+                stats_cache: StatsCache::default(),
             });
             spawn_indexing(app.handle());
             Ok(())
@@ -579,7 +668,9 @@ pub fn run() {
             stats_word_timeline,
             stats_interactions,
             stats_compare,
-            stats_records
+            stats_records,
+            stats_drill,
+            stats_sessions
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

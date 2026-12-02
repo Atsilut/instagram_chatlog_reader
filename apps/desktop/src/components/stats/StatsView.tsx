@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useApi, type StatsBounds, type ThreadSummary } from "../../api";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useApi, type DrillQuery, type StatsBounds, type StatsFilter, type ThreadSummary } from "../../api";
 import { threadTitle } from "../../lib/format";
 import { useDisplaySettings } from "../../lib/settings";
 import {
@@ -21,7 +21,9 @@ import {
   type StatsSettings,
 } from "../../lib/statsSettings";
 import { ActivityTab } from "./ActivityTab";
-import type { TabContext } from "./common";
+import type { DrillOpts, TabContext } from "./common";
+import { CompareTab } from "./CompareTab";
+import { DrillPanel, type DrillRequest } from "./DrillPanel";
 import { FilterBar } from "./FilterBar";
 import { InteractionsTab } from "./InteractionsTab";
 import { MessagesTab } from "./MessagesTab";
@@ -38,18 +40,21 @@ const TABS = [
   { id: "activity", label: "Activity" },
   { id: "interactions", label: "Interactions" },
   { id: "records", label: "Records" },
+  { id: "compare", label: "Compare" },
 ] as const;
 
 type Tab = (typeof TABS)[number]["id"];
 
 interface Props {
   thread: ThreadSummary;
+  /** Kept mounted but not shown while the chat is, so everything stays as it was. */
+  hidden?: boolean;
   onBack: () => void;
-  /** Leaves statistics and opens the chat centred on a message. */
+  /** Shows the chat centred on a message; statistics stay as they are behind it. */
   onOpenMessage: (sortKey: number) => void;
 }
 
-export function StatsView({ thread, onBack, onOpenMessage }: Props) {
+export function StatsView({ thread, hidden = false, onBack, onOpenMessage }: Props) {
   const api = useApi();
   useDisplaySettings();
   const settings = useStatsSettings();
@@ -58,7 +63,15 @@ export function StatsView({ thread, onBack, onOpenMessage }: Props) {
   const [selected, setSelected] = useState<number[]>(() => thread.participants.map((p) => p.id));
   const [bounds, setBounds] = useState<StatsBounds | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [drill, setDrill] = useState<DrillRequest | null>(null);
   const cache = useRef<StatsCache>(new Map()).current;
+  const body = useRef<HTMLDivElement>(null);
+  /** Hiding the view loses its scroll position, so it is tracked and put back. */
+  const scrollTop = useRef(0);
+
+  useLayoutEffect(() => {
+    if (!hidden && body.current) body.current.scrollTop = scrollTop.current;
+  }, [hidden]);
 
   const { fromMinute, toMinute } = periodRange(period);
   const everyone = selected.length === thread.participants.length;
@@ -76,6 +89,24 @@ export function StatsView({ thread, onBack, onOpenMessage }: Props) {
     }),
     [settings.sessionGapMin, settings.extraStopWords, settings.removedStopWords, settings.responseMaxMin, settings.responseExcludeKinds],
   );
+
+  useEffect(() => {
+    setDrill(null);
+  }, [filter]);
+
+  const openDrill = useCallback((query: DrillQuery, title: string, opts?: DrillOpts) => {
+    let next: StatsFilter | undefined = opts?.filter;
+    if (opts?.participantId !== undefined) {
+      next = { ...(next ?? filter), participantIds: [opts.participantId] };
+    }
+    setDrill({
+      query,
+      title,
+      filter: next,
+      terms: opts?.terms,
+    });
+  }, [filter]);
+
   const ctx: TabContext = {
     api,
     cache,
@@ -84,6 +115,7 @@ export function StatsView({ thread, onBack, onOpenMessage }: Props) {
     options,
     perThousand: settings.perThousand,
     onOpenMessage,
+    drill: openDrill,
   };
 
   useEffect(() => {
@@ -98,7 +130,7 @@ export function StatsView({ thread, onBack, onOpenMessage }: Props) {
   }, [api, thread.id]);
 
   return (
-    <section className="flex min-w-0 flex-1 flex-col">
+    <section className={`${hidden ? "hidden" : "flex"} min-w-0 flex-1 flex-col`}>
       <header className="flex items-center gap-3 border-b border-zinc-200 px-5 py-3 dark:border-zinc-800">
         <button className="rounded-lg px-2 py-1.5 text-sm text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800" onClick={onBack} title="Back to the chat">
           ‹ Chat
@@ -135,21 +167,41 @@ export function StatsView({ thread, onBack, onOpenMessage }: Props) {
         ))}
       </nav>
 
-      <div className="flex-1 overflow-y-auto p-5">
-        {error ? (
-          <p className="text-sm text-red-500">{error}</p>
-        ) : tab === "overview" ? (
-          <OverviewTab ctx={ctx} />
-        ) : tab === "messages" ? (
-          <MessagesTab ctx={ctx} />
-        ) : tab === "words" ? (
-          <WordsTab ctx={ctx} />
-        ) : tab === "activity" ? (
-          <ActivityTab ctx={ctx} />
-        ) : tab === "interactions" ? (
-          <InteractionsTab ctx={ctx} />
-        ) : (
-          <RecordsTab ctx={ctx} />
+      <div className="flex min-h-0 flex-1">
+        <div
+          ref={body}
+          className="min-w-0 flex-1 overflow-y-auto p-5"
+          onScroll={(e) => {
+            if (!hidden) scrollTop.current = e.currentTarget.scrollTop;
+          }}
+        >
+          {error ? (
+            <p className="text-sm text-red-500">{error}</p>
+          ) : tab === "overview" ? (
+            <OverviewTab ctx={ctx} />
+          ) : tab === "messages" ? (
+            <MessagesTab ctx={ctx} />
+          ) : tab === "words" ? (
+            <WordsTab ctx={ctx} />
+          ) : tab === "activity" ? (
+            <ActivityTab ctx={ctx} />
+          ) : tab === "interactions" ? (
+            <InteractionsTab ctx={ctx} />
+          ) : tab === "records" ? (
+            <RecordsTab ctx={ctx} />
+          ) : (
+            <CompareTab ctx={ctx} bounds={bounds} periodA={period} />
+          )}
+        </div>
+        {drill && (
+          <DrillPanel
+            thread={thread}
+            filter={filter}
+            options={options}
+            request={drill}
+            onClose={() => setDrill(null)}
+            onOpenMessage={onOpenMessage}
+          />
         )}
       </div>
     </section>

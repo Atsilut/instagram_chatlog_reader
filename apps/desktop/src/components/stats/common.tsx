@@ -1,9 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { ReactNode } from "react";
-import type { ApiClient, ParticipantInfo, StatsFilter, StatsOptions, ThreadSummary } from "../../api";
+import type { ApiClient, DrillQuery, ParticipantInfo, StatsFilter, StatsOptions, ThreadSummary } from "../../api";
 import { personName } from "../../lib/format";
 import type { StatsCache } from "./useStats";
+
+/** Options for listing the messages behind a statistic. */
+export interface DrillOpts {
+  /** Limits the list to one person; the main period still applies. */
+  participantId?: number;
+  /** Overrides the main filter, for example a month on a word timeline. */
+  filter?: StatsFilter;
+  /** Words highlighted in the message previews. */
+  terms?: string[];
+}
 
 /** What every statistics tab gets from the view. */
 export interface TabContext {
@@ -14,6 +24,8 @@ export interface TabContext {
   options: StatsOptions;
   perThousand: boolean;
   onOpenMessage: (sortKey: number) => void;
+  /** Opens the side panel with the messages behind a statistic. */
+  drill: (query: DrillQuery, title: string, opts?: DrillOpts) => void;
 }
 
 export function num(value: number, digits = 1): string {

@@ -2,7 +2,7 @@
 
 //! Calendar arithmetic on wall-clock minutes (stored as if they were UTC).
 
-use chrono::{DateTime, Datelike};
+use chrono::{DateTime, Datelike, NaiveDate};
 
 pub(crate) const MINUTES_PER_DAY: i64 = 1440;
 
@@ -39,6 +39,17 @@ pub(crate) fn year_of_day(day: i64) -> i32 {
     month_index_of_day(day).div_euclid(12)
 }
 
+/// The first day of a month index (`year * 12 + month0`), in days since 1970-01-01.
+pub(crate) fn first_day_of_month(month: i32) -> i64 {
+    NaiveDate::from_ymd_opt(month.div_euclid(12), month.rem_euclid(12) as u32 + 1, 1).map_or(
+        0,
+        |d| {
+            d.signed_duration_since(DateTime::UNIX_EPOCH.date_naive())
+                .num_days()
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -71,5 +82,16 @@ mod tests {
         assert_eq!(month_index_of_day(20_270), 2025 * 12 + 6);
         assert_eq!(month_index_of_day(20_270 - 1), 2025 * 12 + 5);
         assert_eq!(month_index_of_day(0), 1970 * 12);
+    }
+
+    #[test]
+    fn months_start_on_their_first_day() {
+        assert_eq!(first_day_of_month(2025 * 12 + 6), 20_270);
+        assert_eq!(first_day_of_month(1970 * 12), 0);
+        for m in [2024 * 12 + 1, 2024 * 12 + 11, 2025 * 12] {
+            let first = first_day_of_month(m);
+            assert_eq!(month_index_of_day(first), m);
+            assert_eq!(month_index_of_day(first - 1), m - 1);
+        }
     }
 }

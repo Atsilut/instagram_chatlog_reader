@@ -32,9 +32,17 @@ const METRICS: Metric[] = [
   { label: "Media", value: (p, per) => count(p, p.mediaTotal, per), format: (v) => num(v) },
 ];
 
-/** Rows of the side-by-side table. */
-const ROWS: { label: string; cell: (p: PersonComparison, per: boolean) => string }[] = [
-  { label: "Messages", cell: (p) => num(p.messages) },
+/** Rows of the side-by-side table. `onSelect` opens the messages behind a cell. */
+const ROWS: {
+  label: string;
+  cell: (p: PersonComparison, per: boolean) => string;
+  onSelect?: (p: PersonComparison, ctx: TabContext, name: string) => void;
+}[] = [
+  {
+    label: "Messages",
+    cell: (p) => num(p.messages),
+    onSelect: (p, ctx, name) => p.messages > 0 && ctx.drill({ kind: "messages" }, `Messages · ${name}`, { participantId: p.participantId }),
+  },
   { label: "Share of messages", cell: (p) => percent(p.messageShare) },
   { label: "Words", cell: (p, per) => num(count(p, p.words, per)) },
   { label: "Average length", cell: (p) => `${num(p.avgChars)} chars · ${num(p.avgWords)} words` },
@@ -50,7 +58,15 @@ const ROWS: { label: string; cell: (p: PersonComparison, per: boolean) => string
         .map((m) => `${m.mark} ${num(count(p, m.count, per))}`)
         .join(" · ") || "–",
   },
-  { label: "Replies", cell: (p) => num(p.responses) },
+  {
+    label: "Replies",
+    cell: (p) => num(p.responses),
+    onSelect: (p, ctx, name) =>
+      p.responses > 0 &&
+      ctx.drill({ kind: "responseBucket", min: 0, max: ctx.options.responseMaxMin ?? 6 * 60 }, `Replies · ${name}`, {
+        participantId: p.participantId,
+      }),
+  },
   { label: "Reply time", cell: (p) => (p.responses ? `${minutes(p.responseAvgMinutes)} avg · ${minutes(p.responseMedianMinutes)} median` : "–") },
   { label: "Started conversations", cell: (p) => `${num(p.initiated)} · ${percent(p.initiationShare)}` },
   { label: "Double texts", cell: (p, per) => `${num(count(p, p.doubleTexts, per))} · ${percent(p.doubleTextShare)} of turns` },
@@ -117,7 +133,7 @@ function Compare({ c, ctx }: { c: ComparisonStats; ctx: TabContext }) {
         <Legend items={[{ name: "Everyone", color: "bg-zinc-700 dark:bg-zinc-200" }, ...c.people.map((p) => ({ name: name(p.participantId), color: avatarColor(p.participantId) }))]} />
       </ChartCard>
 
-      <ChartCard title="Habits per person" note={per ? "counts per 1,000 of each person's messages" : undefined}>
+      <ChartCard title="Habits per person" note={per ? "counts per 1,000 of each person's messages · click Messages or Replies to list them" : "click Messages or Replies to list them"}>
         <div className="overflow-x-auto">
           <table className="w-full text-sm tabular-nums">
             <thead className="text-xs text-zinc-500">
@@ -136,7 +152,13 @@ function Compare({ c, ctx }: { c: ComparisonStats; ctx: TabContext }) {
                   <td className="py-1.5 pr-3 text-left text-zinc-500">{row.label}</td>
                   {c.people.map((p) => (
                     <td key={p.participantId} className="px-2">
-                      {row.cell(p, per)}
+                      {row.onSelect ? (
+                        <button type="button" className="hover:underline" onClick={() => row.onSelect!(p, ctx, name(p.participantId))}>
+                          {row.cell(p, per)}
+                        </button>
+                      ) : (
+                        row.cell(p, per)
+                      )}
                     </td>
                   ))}
                 </tr>

@@ -9,6 +9,7 @@
 mod activity;
 mod calendar;
 mod compare;
+mod drill;
 mod emoji;
 mod interactions;
 mod lexicon;
@@ -25,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use crate::{query, Result};
 
 pub use compare::{compare, Comparison, MarkCount, PersonComparison};
+pub use drill::{drill, DrillQuery};
 pub use emoji::{
     emoji, DistinctiveEmoji, EmojiStats, Expressions, LabelCount, PersonEmoji, StretchedWord,
 };
@@ -41,7 +43,7 @@ pub use activity::{
 pub use overview::{overview, Bucket, MonthCount, Overview, PersonTotals, Totals};
 pub use records::{records, DayRecord, DayWordRecord, MessageRecord, PeriodRecord, Records};
 pub use scan::MediaCounts;
-pub use sessions::{Gap, SessionInfo, SessionStats};
+pub use sessions::{session_list, Gap, SessionInfo, SessionList, SessionStats, SessionSummary};
 pub use words::{
     word_timeline, words, Capitalization, CategoryCount, Distinctive, PersonWords, RepeatRecord,
     Term, WordCount, WordRecord, WordStats, WordTimeline,

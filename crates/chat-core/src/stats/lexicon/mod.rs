@@ -9,7 +9,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::{text, StatsOptions};
 
@@ -20,7 +20,7 @@ const CATEGORIES_EN: &str = include_str!("categories_en.txt");
 const CATEGORIES_KO: &str = include_str!("categories_ko.txt");
 
 /// Kinds of words counted by the Words tab, in display order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Category {
     Laughter,

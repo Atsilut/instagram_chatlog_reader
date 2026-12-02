@@ -943,3 +943,274 @@ fn records_pick_the_earliest_extremes() {
     assert_eq!(r.most_media_day, None);
     assert_eq!(r.most_messages_day.unwrap().value, 2);
 }
+
+/// The texts of messages listed by a drill-down, in order.
+fn drilled(lib: &Library, filter: &stats::StatsFilter, q: stats::DrillQuery) -> Vec<String> {
+    drilled_with(lib, filter, &Default::default(), q)
+}
+
+fn drilled_with(
+    lib: &Library,
+    filter: &stats::StatsFilter,
+    options: &stats::StatsOptions,
+    q: stats::DrillQuery,
+) -> Vec<String> {
+    let ids = stats::drill(lib.conn(), filter, options, &q).unwrap();
+    query::messages_by_ids(lib.conn(), &ids)
+        .unwrap()
+        .into_iter()
+        .map(|h| h.message.text.unwrap_or_default())
+        .collect()
+}
+
+#[test]
+fn drill_lists_the_messages_of_a_day_hour_weekday_month_or_year() {
+    use stats::DrillQuery as Q;
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, id) = chat(
+        tmp.path(),
+        "joy_111",
+        "Joy",
+        &[
+            m("Joy", "Jun 30, 2025 11:00 pm", "june"),
+            m(ME, "Jul 01, 2025 9:00 am", "a"),
+            m("Joy", "Jul 01, 2025 9:20 am", "b"),
+            m(ME, "Jul 01, 2025 2:00 pm", "c"),
+            m("Joy", "Jul 08, 2025 9:05 am", "d"),
+            m(ME, "Jul 09, 2025 9:00 am", "e"),
+            m("Joy", "Jan 02, 2026 9:00 am", "f"),
+        ],
+    );
+    let all = whole(id);
+    let jul_1 = minute(2025, 7, 1, 0, 0) / 1440;
+    let tuesday = 2;
+
+    assert_eq!(drilled(&lib, &all, Q::Day { day: jul_1 }), ["a", "b", "c"]);
+    let joy_only = stats::StatsFilter {
+        participant_ids: vec![person(&lib, id, "Joy")],
+        ..whole(id)
+    };
+    assert_eq!(drilled(&lib, &joy_only, Q::Day { day: jul_1 }), ["b"]);
+
+    let nine = |weekday| Q::Hour { hour: 9, weekday };
+    assert_eq!(drilled(&lib, &all, nine(None)), ["a", "b", "d", "e", "f"]);
+    assert_eq!(drilled(&lib, &all, nine(Some(tuesday))), ["a", "b", "d"]);
+    assert_eq!(
+        drilled(&lib, &all, Q::Weekday { weekday: tuesday }),
+        ["a", "b", "c", "d"]
+    );
+
+    let july = Q::Month {
+        month: 2025 * 12 + 6,
+    };
+    assert_eq!(drilled(&lib, &all, july.clone()), ["a", "b", "c", "d", "e"]);
+    assert_eq!(
+        drilled(
+            &lib,
+            &all,
+            Q::Month {
+                month: 2025 * 12 + 5
+            }
+        ),
+        ["june"]
+    );
+    assert_eq!(drilled(&lib, &all, Q::Year { year: 2025 }).len(), 6);
+    assert_eq!(drilled(&lib, &all, Q::Year { year: 2026 }), ["f"]);
+
+    let first_day = stats::StatsFilter {
+        to_minute: Some(minute(2025, 7, 1, 23, 59)),
+        ..whole(id)
+    };
+    assert_eq!(drilled(&lib, &first_day, july), ["a", "b", "c"]);
+}
+
+#[test]
+fn drill_lists_a_conversation_session() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, id) = chat(
+        tmp.path(),
+        "joy_111",
+        "Joy",
+        &[
+            m("Joy", "Jul 01, 2025 9:00 am", "a"),
+            m(ME, "Jul 01, 2025 9:10 am", "b"),
+            m("Joy", "Jul 01, 2025 9:20 am", "c"),
+            m(ME, "Jul 01, 2025 11:00 am", "d"),
+        ],
+    );
+    let longest = activity(&lib, &whole(id), 30).sessions.longest.unwrap();
+    let q = stats::DrillQuery::Session {
+        first_sort_key: longest.first_sort_key,
+        last_sort_key: longest.last_sort_key,
+    };
+    let texts = drilled(&lib, &whole(id), q);
+    assert_eq!(texts, ["a", "b", "c"]);
+    assert_eq!(texts.len() as i64, longest.messages);
+}
+
+#[test]
+fn drill_lists_messages_with_a_word_phrase_emoji_or_category() {
+    use stats::DrillQuery as Q;
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, id) = chat(
+        tmp.path(),
+        "joy_111",
+        "Joy",
+        &[
+            m("Joy", "Jul 01, 2025 9:00 am", "Soooo good"),
+            m(ME, "Jul 01, 2025 9:01 am", "so so good"),
+            m("Joy", "Jul 01, 2025 9:02 am", "pizza tonight?"),
+            m(ME, "Jul 01, 2025 9:03 am", "I want pizza tonight 🍕"),
+            m(
+                "Joy",
+                "Jul 01, 2025 9:04 am",
+                "see https://pizza.example.com",
+            ),
+            m(ME, "Jul 01, 2025 9:05 am", "ㅋㅋㅋ"),
+            m("Joy", "Jul 01, 2025 9:06 am", "hahaha 🍕🍕"),
+        ],
+    );
+    let all = whole(id);
+    let word = |w: &str| Q::Word { word: w.into() };
+
+    assert_eq!(
+        drilled(&lib, &all, word("so")),
+        ["Soooo good", "so so good"]
+    );
+    let timeline = stats::word_timeline(lib.conn(), &all, "so").unwrap();
+    assert_eq!(timeline.total, 3);
+
+    let phrase = Q::Phrase {
+        phrase: "Pizza tonight".into(),
+    };
+    let texts = drilled(&lib, &all, phrase);
+    assert_eq!(texts, ["pizza tonight?", "I want pizza tonight 🍕"]);
+    let timeline = stats::word_timeline(lib.conn(), &all, "Pizza tonight").unwrap();
+    assert_eq!(timeline.total, texts.len() as i64);
+    assert_eq!(drilled(&lib, &all, word("pizza")).len(), 2);
+
+    let pizza = Q::Emoji {
+        emoji: "🍕".into()
+    };
+    assert_eq!(
+        drilled(&lib, &all, pizza),
+        ["I want pizza tonight 🍕", "hahaha 🍕🍕"]
+    );
+    let laughs = Q::Category {
+        category: stats::Category::Laughter,
+    };
+    assert_eq!(drilled(&lib, &all, laughs), ["ㅋㅋㅋ", "hahaha 🍕🍕"]);
+    assert!(drilled(&lib, &all, word("")).is_empty());
+}
+
+/// Asserts that every response-time bucket lists as many replies as it counts.
+fn assert_buckets_drill(lib: &Library, filter: &stats::StatsFilter, options: &stats::StatsOptions) {
+    let i = stats::interactions(lib.conn(), filter, options).unwrap();
+    for b in &i.histogram {
+        let q = stats::DrillQuery::ResponseBucket {
+            min: b.min,
+            max: b.max,
+        };
+        let ids = stats::drill(lib.conn(), filter, options, &q).unwrap();
+        assert_eq!(ids.len() as i64, b.total, "{}..={} minutes", b.min, b.max);
+    }
+}
+
+#[test]
+fn drill_lists_the_replies_of_each_response_bucket() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, id) = reply_chat(tmp.path());
+    let joy = person(&lib, id, "Joy");
+    let joy_only = stats::StatsFilter {
+        participant_ids: vec![joy],
+        ..whole(id)
+    };
+    for options in [
+        Default::default(),
+        reply_options(30, &[]),
+        reply_options(360, &["like"]),
+    ] {
+        assert_buckets_drill(&lib, &whole(id), &options);
+        assert_buckets_drill(&lib, &joy_only, &options);
+    }
+    let slow = stats::DrillQuery::ResponseBucket { min: 15, max: 59 };
+    assert_eq!(drilled(&lib, &whole(id), slow), ["yes sorry"]);
+    let quick = stats::DrillQuery::ResponseBucket { min: 1, max: 4 };
+    let texts = drilled_with(&lib, &whole(id), &reply_options(360, &["like"]), quick);
+    assert_eq!(texts, ["no worries"]);
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, id) = chat(
+        tmp.path(),
+        "trip_222",
+        "Weekend trip",
+        &[
+            m("Ann", "Jul 02, 2025 9:00 am", "anyone up?"),
+            m("Ann", "Jul 02, 2025 9:01 am", "hello"),
+            m(ME, "Jul 02, 2025 9:05 am", "yes"),
+            m("Cat", "Jul 02, 2025 9:06 am", "me too"),
+            m(ME, "Jul 02, 2025 11:00 am", "lunch?"),
+            m("Cat", "Jul 02, 2025 11:02 am", "sure"),
+            m("Ann", "Jul 03, 2025 9:00 am", "morning"),
+        ],
+    );
+    assert_buckets_drill(&lib, &whole(id), &Default::default());
+    assert_buckets_drill(&lib, &whole(id), &reply_options(60, &[]));
+}
+
+#[test]
+fn session_list_agrees_with_activity_and_minute_ranges() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, id) = chat(
+        tmp.path(),
+        "joy_111",
+        "Joy",
+        &[
+            m("Joy", "Jul 01, 2025 9:00 am", "a"),
+            m(ME, "Jul 01, 2025 9:10 am", "b"),
+            m("Joy", "Jul 01, 2025 9:40 am", "c"),
+            m(ME, "Jul 01, 2025 10:11 am", "d"),
+            m("Joy", "Jul 01, 2025 10:12 am", "e"),
+            m(ME, "Jul 01, 2025 10:14 am", "f"),
+            m(ME, "Jul 02, 2025 8:00 am", "g"),
+        ],
+    );
+    let joy = person(&lib, id, "Joy");
+    let options = stats::StatsOptions::default();
+    let list = stats::session_list(lib.conn(), &whole(id), &options).unwrap();
+    let a = activity(&lib, &whole(id), 30);
+    assert_eq!(list.sessions.len() as i64, a.sessions.count);
+    let longest = list.sessions.iter().map(|s| s.info).reduce(|best, s| {
+        if s.minutes > best.minutes {
+            s
+        } else {
+            best
+        }
+    });
+    assert_eq!(longest, a.sessions.longest);
+    let messages: Vec<i64> = list.sessions.iter().map(|s| s.info.messages).collect();
+    assert_eq!(messages, vec![3, 3, 1]);
+
+    let j = list.people.iter().position(|&p| p == joy).unwrap();
+    let joy_counts: Vec<i64> = list.sessions.iter().map(|s| s.by_person[j]).collect();
+    assert_eq!(joy_counts, vec![2, 1, 0]);
+
+    for s in &list.sessions {
+        let filter = stats::StatsFilter {
+            from_minute: Some(s.info.start_minute),
+            to_minute: Some(s.info.end_minute),
+            ..whole(id)
+        };
+        let o = stats::overview(lib.conn(), &filter).unwrap();
+        assert_eq!(o.total.messages, s.info.messages);
+        assert_eq!(o.total.messages, s.by_person.iter().sum::<i64>());
+    }
+
+    let joy_only = stats::StatsFilter {
+        participant_ids: vec![joy],
+        ..whole(id)
+    };
+    let list = stats::session_list(lib.conn(), &joy_only, &options).unwrap();
+    assert_eq!((list.people.len(), list.sessions.len()), (1, 3));
+    assert_eq!(list.sessions[2].by_person, vec![0]);
+}

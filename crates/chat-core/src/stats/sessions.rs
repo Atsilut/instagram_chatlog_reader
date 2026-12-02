@@ -2,9 +2,14 @@
 
 //! Conversation sessions: runs of messages with no silence longer than the gap.
 
+use std::collections::HashMap;
+
+use rusqlite::Connection;
 use serde::Serialize;
 
-use super::ratio;
+use super::scan::{self, Detail};
+use super::{people, ratio, StatsFilter, StatsOptions};
+use crate::Result;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,6 +41,55 @@ pub struct SessionStats {
     pub avg_minutes: f64,
     pub avg_messages: f64,
     pub longest: Option<SessionInfo>,
+}
+
+/// A session with the number of messages each selected person wrote in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionSummary {
+    #[serde(flatten)]
+    pub info: SessionInfo,
+    pub by_person: Vec<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionList {
+    /// The order of every `by_person` list.
+    pub people: Vec<i64>,
+    /// In time order.
+    pub sessions: Vec<SessionSummary>,
+}
+
+/// Every session of the period, built from everyone's messages as in the Activity tab.
+pub fn session_list(
+    conn: &Connection,
+    filter: &StatsFilter,
+    options: &StatsOptions,
+) -> Result<SessionList> {
+    let people = people(conn, filter)?;
+    let index: HashMap<i64, usize> = people.iter().enumerate().map(|(i, &id)| (id, i)).collect();
+    let mut builder = SessionBuilder::new(options.session_gap());
+    let mut sessions: Vec<SessionSummary> = Vec::new();
+
+    scan::for_each(conn, filter, Detail::Time, |row, selected| {
+        let started = builder.push(row.ts_minute, row.sort_key);
+        let info = builder.current.expect("a message was just added");
+        if started {
+            sessions.push(SessionSummary {
+                info,
+                by_person: vec![0; people.len()],
+            });
+        }
+        let s = sessions
+            .last_mut()
+            .expect("the first message starts a session");
+        s.info = info;
+        if let Some(&p) = index.get(&row.participant_id).filter(|_| selected) {
+            s.by_person[p] += 1;
+        }
+    })?;
+    Ok(SessionList { people, sessions })
 }
 
 /// Splits messages, fed in time order, into sessions without keeping each one.

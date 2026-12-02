@@ -667,6 +667,41 @@ export interface RecordStats {
   longestStreak: Run | null;
 }
 
+/**
+ * The messages behind a statistic. Days count from 1970-01-01, weekdays from Sunday = 0,
+ * and months are `year * 12 + month0`, as in the statistics results.
+ */
+export type DrillQuery =
+  | { kind: "day"; day: number }
+  /** `weekday` limits an hour to one weekday, for heatmap cells. */
+  | { kind: "hour"; hour: number; weekday?: number | null }
+  | { kind: "weekday"; weekday: number }
+  | { kind: "month"; month: number }
+  | { kind: "year"; year: number }
+  | { kind: "session"; firstSortKey: number; lastSortKey: number }
+  /** Any spelling that counts as the word ("soooo" for "so"). */
+  | { kind: "word"; word: string }
+  /** Consecutive words within one message. */
+  | { kind: "phrase"; phrase: string }
+  | { kind: "emoji"; emoji: string }
+  | { kind: "category"; category: WordCategory }
+  /** Replies that took `min..=max` minutes. */
+  | { kind: "responseBucket"; min: number; max: number }
+  /** Every selected message in the filter; used to list one person's messages. */
+  | { kind: "messages" };
+
+/** A conversation session with the messages each selected person wrote in it. */
+export interface SessionSummary extends SessionInfo {
+  byPerson: number[];
+}
+
+export interface SessionList {
+  /** The order of every `byPerson` list. */
+  people: number[];
+  /** In time order. */
+  sessions: SessionSummary[];
+}
+
 export interface ImportProgress {
   pages_done: number;
   pages_total: number;

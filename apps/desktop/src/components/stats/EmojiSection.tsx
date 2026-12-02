@@ -62,12 +62,28 @@ function Emoji({ e, ctx }: { e: EmojiStats; ctx: TabContext }) {
         <StatCard label="Emoji used" value={num(e.emoji)} />
         <StatCard label="Different emoji" value={num(e.uniqueEmoji)} hint={e.emoji ? `${percent(e.diversity)} of emoji used` : undefined} />
         <StatCard label="Messages with emoji" value={percent(e.emojiShare)} hint={`${num(e.messagesWithEmoji)} of ${num(e.messages)}`} />
-        <StatCard label="Most used" value={e.topEmoji[0]?.label ?? "–"} hint={e.topEmoji[0] ? `${num(e.topEmoji[0].total)} times` : undefined} />
+        <StatCard
+          label="Most used"
+          value={e.topEmoji[0]?.label ?? "–"}
+          hint={e.topEmoji[0] ? `${num(e.topEmoji[0].total)} times` : undefined}
+          onClick={e.topEmoji[0] ? () => ctx.drill({ kind: "emoji", emoji: e.topEmoji[0].label }, e.topEmoji[0].label, { terms: [e.topEmoji[0].label] }) : undefined}
+        />
       </div>
 
       {e.topEmoji.length > 0 && (
-        <ChartCard title="Top emoji" note={perNote}>
-          <RankBars rows={rows(e.topEmoji.slice(0, RANKED_EMOJI))} series={series} labelWidth={36} rowHeight={26} labelClass="text-base" format={(v) => num(v)} />
+        <ChartCard title="Top emoji" note={`${perNote ? `${perNote} · ` : ""}click to list messages`}>
+          <RankBars
+            rows={rows(e.topEmoji.slice(0, RANKED_EMOJI))}
+            series={series}
+            labelWidth={36}
+            rowHeight={26}
+            labelClass="text-base"
+            format={(v) => num(v)}
+            onSelect={(i) => {
+              const emoji = e.topEmoji[i];
+              if (emoji) ctx.drill({ kind: "emoji", emoji: emoji.label }, emoji.label, { terms: [emoji.label] });
+            }}
+          />
           {legend}
         </ChartCard>
       )}
@@ -95,7 +111,21 @@ function Emoji({ e, ctx }: { e: EmojiStats; ctx: TabContext }) {
                     <td className="px-2">{percent(p.emojiShare)}</td>
                     <td className="px-2 text-base">{favourite(i)?.label ?? "–"}</td>
                     <td className="pl-3 text-left text-base" title="Used more than by everyone else">
-                      {p.distinctive.slice(0, PERSON_DISTINCTIVE).map((d) => d.emoji).join(" ") || <span className="text-sm text-zinc-500">–</span>}
+                      {p.distinctive.length ? (
+                        p.distinctive.slice(0, PERSON_DISTINCTIVE).map((d) => (
+                          <button
+                            key={d.emoji}
+                            type="button"
+                            className="mr-1 hover:opacity-70"
+                            title={`List ${names[i]}'s messages with ${d.emoji}`}
+                            onClick={() => ctx.drill({ kind: "emoji", emoji: d.emoji }, `${d.emoji} · ${names[i]}`, { participantId: p.participantId, terms: [d.emoji] })}
+                          >
+                            {d.emoji}
+                          </button>
+                        ))
+                      ) : (
+                        <span className="text-sm text-zinc-500">–</span>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -107,8 +137,12 @@ function Emoji({ e, ctx }: { e: EmojiStats; ctx: TabContext }) {
 
       <div className="grid gap-4 lg:grid-cols-2">
         {e.months.length > 1 && (
-          <ChartCard title="Emoji per month">
-            <LineChart values={e.months.map((m) => m.total)} label={(i) => formatMonthIndex(e.months[i].month)} />
+          <ChartCard title="Emoji per month" note="click a month to list its messages">
+            <LineChart
+              values={e.months.map((m) => m.total)}
+              label={(i) => formatMonthIndex(e.months[i].month)}
+              onSelect={(i) => e.months[i].total > 0 && ctx.drill({ kind: "month", month: e.months[i].month }, formatMonthIndex(e.months[i].month))}
+            />
           </ChartCard>
         )}
         <ChartCard title="Emoji written together">
@@ -128,8 +162,18 @@ function Emoji({ e, ctx }: { e: EmojiStats; ctx: TabContext }) {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <ChartCard title="Laughter" note={perNote}>
-          {x.laughter.length ? <RankBars rows={rows(x.laughter, laughLabel)} series={series} labelWidth={84} format={(v) => num(v)} /> : <p className="text-sm text-zinc-500">No laughs in this period.</p>}
+        <ChartCard title="Laughter" note={`${perNote ? `${perNote} · ` : ""}click to list laughing messages`}>
+          {x.laughter.length ? (
+            <RankBars
+              rows={rows(x.laughter, laughLabel)}
+              series={series}
+              labelWidth={84}
+              format={(v) => num(v)}
+              onSelect={() => ctx.drill({ kind: "category", category: "laughter" }, "Laughter")}
+            />
+          ) : (
+            <p className="text-sm text-zinc-500">No laughs in this period.</p>
+          )}
           {legend}
         </ChartCard>
         <ChartCard title="Emoticons" note={perNote}>
