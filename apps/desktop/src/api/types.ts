@@ -130,13 +130,15 @@ export interface DeepDone {
   error: string | null;
 }
 
-/** Which messages of one chat statistics cover. Minutes are wall-clock and inclusive. */
+/** Which messages of one chat statistics cover. Minutes are UTC instants and inclusive. */
 export interface StatsFilter {
   threadId: number;
   fromMinute: number | null;
   toMinute: number | null;
   /** Empty means everyone. */
   participantIds: number[];
+  /** IANA zone for hours, weekdays, and days. */
+  timeZone: string;
 }
 
 export interface StatsOptions {

@@ -3,8 +3,8 @@
 //! Statistics for one chat, computed on demand from the library.
 //!
 //! Reaction notices ("Reacted 😂 to your message") are not messages; likes are.
-//! Times are wall-clock minutes as printed in the export, so hours and weekdays are
-//! used exactly as stored.
+//! Times are UTC minutes. Hours, weekdays, and days follow `StatsFilter::time_zone`
+//! for the call, and stay on UTC when that zone is missing or unknown.
 
 mod activity;
 mod calendar;
@@ -66,6 +66,9 @@ pub struct StatsFilter {
     /// Empty means everyone.
     #[serde(default)]
     pub participant_ids: Vec<i64>,
+    /// IANA zone for hours, weekdays, and days. Missing or unknown means UTC.
+    #[serde(default)]
+    pub time_zone: Option<String>,
 }
 
 /// User-adjustable definitions.

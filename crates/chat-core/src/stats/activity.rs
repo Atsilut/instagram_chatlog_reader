@@ -9,7 +9,8 @@ use rusqlite::Connection;
 use serde::Serialize;
 
 use super::calendar::{
-    day_of, hour_of, is_weekend, minute_of_day, month_index_of_day, weekday_of_day, year_of_day,
+    apply_zone, day_of, hour_of, is_weekend, minute_of_day, month_index_of_day, weekday_of_day,
+    year_of_day,
 };
 use super::scan::{self, Detail};
 use super::sessions::{Gap, SessionBuilder, SessionStats};
@@ -155,6 +156,7 @@ pub fn activity(
     filter: &StatsFilter,
     options: &StatsOptions,
 ) -> Result<Activity> {
+    let _zone = apply_zone(filter.time_zone.as_deref());
     let people = people(conn, filter)?;
     let n = people.len();
     let index: HashMap<i64, usize> = people.iter().enumerate().map(|(i, &id)| (id, i)).collect();

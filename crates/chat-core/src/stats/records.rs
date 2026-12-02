@@ -10,7 +10,7 @@ use rusqlite::Connection;
 use serde::Serialize;
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::calendar::{day_of, month_index_of_day, year_of_day};
+use super::calendar::{apply_zone, day_of, month_index_of_day, year_of_day};
 use super::emoji::emoji_in;
 use super::interactions::{self, Response, Run};
 use super::lexicon::StopWords;
@@ -181,6 +181,7 @@ fn busiest(periods: &BTreeMap<i32, (i64, i64)>) -> Option<PeriodRecord> {
 }
 
 pub fn records(conn: &Connection, filter: &StatsFilter, options: &StatsOptions) -> Result<Records> {
+    let _zone = apply_zone(filter.time_zone.as_deref());
     let stop = StopWords::new(options);
     let mut sessions = SessionBuilder::new(options.session_gap());
     let mut out = Records::default();

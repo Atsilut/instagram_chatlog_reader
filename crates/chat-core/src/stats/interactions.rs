@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use rusqlite::Connection;
 use serde::Serialize;
 
-use super::calendar::hour_of;
+use super::calendar::{apply_zone, hour_of};
 use super::scan::{self, Detail, Row};
 use super::sessions::SessionBuilder;
 use super::{people, ratio, text, StatsFilter, StatsOptions};
@@ -413,6 +413,7 @@ pub fn interactions(
     filter: &StatsFilter,
     options: &StatsOptions,
 ) -> Result<Interactions> {
+    let _zone = apply_zone(filter.time_zone.as_deref());
     let people = people(conn, filter)?;
     let n = people.len();
     let index: HashMap<i64, usize> = people.iter().enumerate().map(|(i, &id)| (id, i)).collect();

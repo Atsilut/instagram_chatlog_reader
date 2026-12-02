@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useApi, type DrillQuery, type StatsBounds, type StatsFilter, type ThreadSummary } from "../../api";
-import { threadTitle } from "../../lib/format";
+import { activeTimeZone, threadTitle } from "../../lib/format";
 import { useDisplaySettings } from "../../lib/settings";
 import {
   alwaysCountWord,
@@ -74,10 +74,11 @@ export function StatsView({ thread, hidden = false, onBack, onOpenMessage }: Pro
   }, [hidden]);
 
   const { fromMinute, toMinute } = periodRange(period);
+  const timeZone = activeTimeZone();
   const everyone = selected.length === thread.participants.length;
   const filter = useMemo(
-    () => ({ threadId: thread.id, fromMinute, toMinute, participantIds: everyone ? [] : selected }),
-    [thread.id, fromMinute, toMinute, everyone, selected],
+    () => ({ threadId: thread.id, fromMinute, toMinute, participantIds: everyone ? [] : selected, timeZone }),
+    [thread.id, fromMinute, toMinute, everyone, selected, timeZone],
   );
   const options = useMemo(
     () => ({

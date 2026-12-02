@@ -8,7 +8,7 @@ use rusqlite::Connection;
 use serde::Serialize;
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::calendar::{day_of, month_index_of_day};
+use super::calendar::{apply_zone, day_of, month_index_of_day};
 use super::scan::{self, MediaCounts};
 use super::{people, ratio, text, StatsFilter};
 use crate::Result;
@@ -180,6 +180,7 @@ pub(crate) fn dense_months(months: BTreeMap<i32, Vec<i64>>, people: usize) -> Ve
 }
 
 pub fn overview(conn: &Connection, filter: &StatsFilter) -> Result<Overview> {
+    let _zone = apply_zone(filter.time_zone.as_deref());
     let people = people(conn, filter)?;
     let n = people.len();
     let index: HashMap<i64, usize> = people.iter().enumerate().map(|(i, &id)| (id, i)).collect();

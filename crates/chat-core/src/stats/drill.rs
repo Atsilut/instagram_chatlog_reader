@@ -7,8 +7,8 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use super::calendar::{
-    day_of, first_day_of_month, hour_of, month_index_of_day, weekday_of_day, year_of_day,
-    MINUTES_PER_DAY,
+    apply_zone, day_of, first_day_of_month, hour_of, month_index_of_day, utc_minute_of_civil,
+    weekday_of_day, year_of_day, MINUTES_PER_DAY,
 };
 use super::emoji::emoji_in;
 use super::interactions::{
@@ -152,7 +152,12 @@ pub enum DrillQuery {
 impl DrillQuery {
     /// The inclusive minutes the query can match, so the scan reads only those.
     fn span(&self) -> Option<(i64, i64)> {
-        let days = |first: i64, next: i64| (first * MINUTES_PER_DAY, next * MINUTES_PER_DAY - 1);
+        let days = |first: i64, next: i64| {
+            (
+                utc_minute_of_civil(first * MINUTES_PER_DAY),
+                utc_minute_of_civil(next * MINUTES_PER_DAY) - 1,
+            )
+        };
         match *self {
             Self::Day { day } => Some(days(day, day + 1)),
             Self::DaySpan {
@@ -429,6 +434,7 @@ pub fn drill(
     options: &StatsOptions,
     query: &DrillQuery,
 ) -> Result<Vec<i64>> {
+    let _zone = apply_zone(filter.time_zone.as_deref());
     match *query {
         DrillQuery::ResponseBucket { min, max } => {
             let hits = reply_hits(conn, filter, options, false)?;

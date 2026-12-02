@@ -10,7 +10,7 @@ use rusqlite::Connection;
 use serde::Serialize;
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::calendar::{day_of, month_index_of_day};
+use super::calendar::{apply_zone, day_of, month_index_of_day};
 use super::lexicon::{self, Category, StopWords};
 use super::overview::{dense_months, MonthCount};
 use super::scan;
@@ -324,6 +324,7 @@ struct PersonAcc {
 }
 
 pub fn words(conn: &Connection, filter: &StatsFilter, options: &StatsOptions) -> Result<WordStats> {
+    let _zone = apply_zone(filter.time_zone.as_deref());
     let people = people(conn, filter)?;
     let n = people.len();
     let index: HashMap<i64, usize> = people.iter().enumerate().map(|(i, &id)| (id, i)).collect();
@@ -685,6 +686,7 @@ pub(crate) fn occurrences(clean: &str, words: &[String]) -> usize {
 /// How often the selected people wrote `query` each month. A query of several words is
 /// matched as consecutive words of one message.
 pub fn word_timeline(conn: &Connection, filter: &StatsFilter, query: &str) -> Result<WordTimeline> {
+    let _zone = apply_zone(filter.time_zone.as_deref());
     let people = people(conn, filter)?;
     let n = people.len();
     let index: HashMap<i64, usize> = people.iter().enumerate().map(|(i, &id)| (id, i)).collect();

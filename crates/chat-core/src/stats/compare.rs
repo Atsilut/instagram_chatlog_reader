@@ -6,6 +6,7 @@
 use rusqlite::Connection;
 use serde::Serialize;
 
+use super::calendar::apply_zone;
 use super::scan::MediaCounts;
 use super::{activity, emoji, interactions, overview, ratio, StatsFilter, StatsOptions};
 use crate::Result;
@@ -81,6 +82,7 @@ pub fn compare(
     filter: &StatsFilter,
     options: &StatsOptions,
 ) -> Result<Comparison> {
+    let _zone = apply_zone(filter.time_zone.as_deref());
     let o = overview::overview(conn, filter)?;
     let e = emoji::emoji(conn, filter)?;
     let i = interactions::interactions(conn, filter, options)?;
