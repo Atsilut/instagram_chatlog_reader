@@ -86,11 +86,12 @@ function Interactions({ i, ctx }: { i: InteractionStats; ctx: TabContext }) {
           />
           {legend}
         </ChartCard>
-        <ChartCard title="Average reply time by hour" note="hour of the message being answered">
+        <ChartCard title="Average reply time by hour" note="hour of the message being answered · click a bar to list replies">
           <BarChart
             groups={i.byHour.map((h, hour) => ({ label: formatHour(hour), values: [h.avgMinutes], title: `${formatHour(hour)} · ${num(h.count)} replies · median ${minutes(h.medianMinutes)}` }))}
             series={[{ name: "Average", fill: TOTAL_FILL }]}
             format={(v) => short(Math.round(v))}
+            onSelect={(hour) => i.byHour[hour].count > 0 && ctx.drill({ kind: "responseHour", hour }, `Replies to ${formatHour(hour)}`)}
           />
         </ChartCard>
       </div>
@@ -145,7 +146,7 @@ function Interactions({ i, ctx }: { i: InteractionStats; ctx: TabContext }) {
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <ChartCard title="Who starts and ends conversations">
+        <ChartCard title="Who starts and ends conversations" note="click a bar to list those messages">
           <BarChart
             groups={[
               { label: "Started", values: i.people.map((p) => p.initiated) },
@@ -153,10 +154,11 @@ function Interactions({ i, ctx }: { i: InteractionStats; ctx: TabContext }) {
             ]}
             series={series}
             format={(v) => num(v)}
+            onSelect={(i) => ctx.drill({ kind: "sessionEdge", edge: i === 0 ? "start" : "end" }, i === 0 ? "Started conversations" : "Ended conversations")}
           />
           {legend}
         </ChartCard>
-        <ChartCard title="Double texts, questions and reply length" note={perNote}>
+        <ChartCard title="Double texts, questions and reply length" note={per ? `${perNote} · click a bar to list messages` : "click a bar to list messages"}>
           <BarChart
             groups={[
               { label: "Double texts", values: i.people.map((p) => scaled(p.doubleTexts, p.messages, per)) },
@@ -167,6 +169,15 @@ function Interactions({ i, ctx }: { i: InteractionStats; ctx: TabContext }) {
             series={series}
             labelWidth={70}
             format={(v) => num(v)}
+            onSelect={(index) => {
+              const open = [
+                () => ctx.drill({ kind: "doubleTexts" }, "Double texts"),
+                () => ctx.drill({ kind: "questions" }, "Questions"),
+                () => ctx.drill({ kind: "replyLength", length: "short" }, "Short replies"),
+                () => ctx.drill({ kind: "replyLength", length: "long" }, "Long replies"),
+              ][index];
+              open();
+            }}
           />
           {legend}
         </ChartCard>
@@ -204,28 +215,81 @@ function Interactions({ i, ctx }: { i: InteractionStats; ctx: TabContext }) {
               </tr>
             </thead>
             <tbody>
-              {i.people.map((p) => (
+              {i.people.map((p) => {
+                const who = name(p.participantId);
+                return (
                 <tr key={p.participantId} className="border-t border-zinc-100 text-right dark:border-zinc-800/70">
-                  <td className="max-w-48 truncate py-1.5 pr-3 text-left">{name(p.participantId)}</td>
-                  <td className="px-2">{num(p.messages)}</td>
+                  <td className="max-w-48 truncate py-1.5 pr-3 text-left">{who}</td>
+                  <td className="px-2">
+                    {p.messages > 0 ? (
+                      <button type="button" className="hover:underline" onClick={() => ctx.drill({ kind: "messages" }, `Sent · ${who}`, { participantId: p.participantId })}>
+                        {num(p.messages)}
+                      </button>
+                    ) : (
+                      num(p.messages)
+                    )}
+                  </td>
                   <td className="px-2">{num(p.received)}</td>
                   <td className="px-2">{num(p.sentReceivedRatio, 2)}</td>
                   <td className="px-2" title={`${percent(p.initiationShare)} of conversations`}>
-                    {num(p.initiated)}
+                    {p.initiated > 0 ? (
+                      <button type="button" className="hover:underline" onClick={() => ctx.drill({ kind: "sessionEdge", edge: "start" }, `Started · ${who}`, { participantId: p.participantId })}>
+                        {num(p.initiated)}
+                      </button>
+                    ) : (
+                      num(p.initiated)
+                    )}
                   </td>
-                  <td className="px-2">{num(p.ended)}</td>
+                  <td className="px-2">
+                    {p.ended > 0 ? (
+                      <button type="button" className="hover:underline" onClick={() => ctx.drill({ kind: "sessionEdge", edge: "end" }, `Ended · ${who}`, { participantId: p.participantId })}>
+                        {num(p.ended)}
+                      </button>
+                    ) : (
+                      num(p.ended)
+                    )}
+                  </td>
                   <td className="px-2">{num(p.avgRun)}</td>
                   <td className="px-2" title={`${percent(p.doubleTextShare)} of turns`}>
-                    {num(scaled(p.doubleTexts, p.messages, per))}
+                    {p.doubleTexts > 0 ? (
+                      <button type="button" className="hover:underline" onClick={() => ctx.drill({ kind: "doubleTexts" }, `Double texts · ${who}`, { participantId: p.participantId })}>
+                        {num(scaled(p.doubleTexts, p.messages, per))}
+                      </button>
+                    ) : (
+                      num(scaled(p.doubleTexts, p.messages, per))
+                    )}
                   </td>
                   <td className="px-2">{num(scaled(p.consecutive, p.messages, per))}</td>
                   <td className="px-2" title={`${percent(p.questionShare)} of messages`}>
-                    {num(scaled(p.questions, p.messages, per))}
+                    {p.questions > 0 ? (
+                      <button type="button" className="hover:underline" onClick={() => ctx.drill({ kind: "questions" }, `Questions · ${who}`, { participantId: p.participantId })}>
+                        {num(scaled(p.questions, p.messages, per))}
+                      </button>
+                    ) : (
+                      num(scaled(p.questions, p.messages, per))
+                    )}
                   </td>
-                  <td className="px-2">{num(scaled(p.shortReplies, p.messages, per))}</td>
-                  <td className="pl-2">{num(scaled(p.longReplies, p.messages, per))}</td>
+                  <td className="px-2">
+                    {p.shortReplies > 0 ? (
+                      <button type="button" className="hover:underline" onClick={() => ctx.drill({ kind: "replyLength", length: "short" }, `Short replies · ${who}`, { participantId: p.participantId })}>
+                        {num(scaled(p.shortReplies, p.messages, per))}
+                      </button>
+                    ) : (
+                      num(scaled(p.shortReplies, p.messages, per))
+                    )}
+                  </td>
+                  <td className="pl-2">
+                    {p.longReplies > 0 ? (
+                      <button type="button" className="hover:underline" onClick={() => ctx.drill({ kind: "replyLength", length: "long" }, `Long replies · ${who}`, { participantId: p.participantId })}>
+                        {num(scaled(p.longReplies, p.messages, per))}
+                      </button>
+                    ) : (
+                      num(scaled(p.longReplies, p.messages, per))
+                    )}
+                  </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

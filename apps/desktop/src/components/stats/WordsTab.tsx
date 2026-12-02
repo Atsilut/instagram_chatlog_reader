@@ -44,11 +44,11 @@ const CATEGORY_LABELS: Record<WordCategory, string> = {
   slang: "Slang",
 };
 
-const CASES: { key: keyof Capitalization; label: string }[] = [
-  { key: "lowercase", label: "all lowercase" },
-  { key: "capitalized", label: "Starts with a capital" },
-  { key: "allCaps", label: "ALL CAPS" },
-  { key: "mixed", label: "mIxEd" },
+const CASES: { key: keyof Capitalization; pattern: "lower" | "capitalized" | "upper" | "mixed"; label: string }[] = [
+  { key: "lowercase", pattern: "lower", label: "all lowercase" },
+  { key: "capitalized", pattern: "capitalized", label: "Starts with a capital" },
+  { key: "allCaps", pattern: "upper", label: "ALL CAPS" },
+  { key: "mixed", pattern: "mixed", label: "mIxEd" },
 ];
 
 export function WordsTab({ ctx }: { ctx: TabContext }) {
@@ -352,7 +352,7 @@ function Words({ w, ctx }: { w: WordStats; ctx: TabContext }) {
         </ChartCard>
       </div>
 
-      <ChartCard title="Capital letters" note="share of messages with letters that have case">
+      <ChartCard title="Capital letters" note="share of messages with letters that have case · click a bar to list messages">
         <BarChart
           groups={CASES.map((k) => ({
             label: k.label,
@@ -365,6 +365,7 @@ function Words({ w, ctx }: { w: WordStats; ctx: TabContext }) {
           series={series}
           format={(v) => `${num(v)}%`}
           labelWidth={110}
+          onSelect={(i) => ctx.drill({ kind: "capitalization", pattern: CASES[i].pattern }, CASES[i].label)}
         />
         {legend}
       </ChartCard>

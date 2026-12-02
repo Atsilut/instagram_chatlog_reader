@@ -119,20 +119,45 @@ function Activity({ a, ctx }: { a: ActivityStats; ctx: TabContext }) {
       <section>
         <h3 className="mb-2 text-sm font-semibold">Patterns</h3>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
-          <StatCard label="Busiest hours" value={a.peakHours.map(formatHour).join(", ") || "–"} />
-          <StatCard label="Weekday average" value={`${num(weekend.avgPerWeekday)} / day`} hint={`${num(weekend.weekdayMessages)} messages on ${num(weekend.weekdayDays)} days`} />
-          <StatCard label="Weekend average" value={`${num(weekend.avgPerWeekendDay)} / day`} hint={`${num(weekend.weekendMessages)} messages on ${num(weekend.weekendDays)} days`} />
+          <StatCard
+            label="Busiest hours"
+            value={
+              a.peakHours.length ? (
+                <span className="flex flex-wrap gap-x-2 text-base font-semibold">
+                  {a.peakHours.map((hour) => (
+                    <button key={hour} type="button" className="hover:underline" onClick={() => ctx.drill({ kind: "hour", hour }, formatHour(hour))}>
+                      {formatHour(hour)}
+                    </button>
+                  ))}
+                </span>
+              ) : (
+                "–"
+              )
+            }
+          />
+          <StatCard
+            label="Weekday average"
+            value={`${num(weekend.avgPerWeekday)} / day`}
+            hint={`${num(weekend.weekdayMessages)} messages on ${num(weekend.weekdayDays)} days`}
+            onClick={weekend.weekdayMessages > 0 ? () => ctx.drill({ kind: "weekdays", weekdays: [1, 2, 3, 4, 5] }, "Weekdays") : undefined}
+          />
+          <StatCard
+            label="Weekend average"
+            value={`${num(weekend.avgPerWeekendDay)} / day`}
+            hint={`${num(weekend.weekendMessages)} messages on ${num(weekend.weekendDays)} days`}
+            onClick={weekend.weekendMessages > 0 ? () => ctx.drill({ kind: "weekdays", weekdays: [0, 6] }, "Weekend") : undefined}
+          />
           <StatCard
             label="Late night (midnight to 5 AM)"
             value={num(lateNight.messages)}
             hint={`${percent(lateNight.share)} of messages${lateNight.busiestDay !== null ? ` · most on ${formatDayNumber(lateNight.busiestDay)}` : ""}`}
-            onClick={lateNight.busiestDay !== null ? () => openDay(lateNight.busiestDay!) : undefined}
+            onClick={lateNight.messages > 0 ? () => ctx.drill({ kind: "hourSpan", from: 0, to: 4 }, "Late night") : undefined}
           />
           <StatCard
             label="Longest streak"
             value={streak ? `${num(streak.days)} days` : "–"}
             hint={streak ? `${formatDayNumber(streak.firstDay)} – ${formatDayNumber(streak.lastDay)}` : undefined}
-            onClick={streak ? () => openDay(streak.firstDay) : undefined}
+            onClick={streak ? () => ctx.drill({ kind: "daySpan", firstDay: streak.firstDay, lastDay: streak.lastDay }, `Streak · ${formatDayNumber(streak.firstDay)} – ${formatDayNumber(streak.lastDay)}`) : undefined}
           />
           <StatCard
             label="Usual first message"

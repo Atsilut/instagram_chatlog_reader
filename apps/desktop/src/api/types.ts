@@ -688,7 +688,26 @@ export type DrillQuery =
   /** Replies that took `min..=max` minutes. */
   | { kind: "responseBucket"; min: number; max: number }
   /** Every selected message in the filter; used to list one person's messages. */
-  | { kind: "messages" };
+  | { kind: "messages" }
+  /** Character counts. `max` is null for the open last bucket. */
+  | { kind: "lengthBucket"; min: number; max: number | null }
+  /** Word counts. `max` is null for the open last bucket. */
+  | { kind: "wordBucket"; min: number; max: number | null }
+  | { kind: "capitalization"; pattern: "lower" | "capitalized" | "upper" | "mixed" }
+  /** Replies to a message sent during `hour`. */
+  | { kind: "responseHour"; hour: number }
+  | { kind: "sessionEdge"; edge: "start" | "end" }
+  | { kind: "questions" }
+  | { kind: "doubleTexts" }
+  | { kind: "replyLength"; length: "short" | "long" }
+  /** Hours of the day from `from` through `to`. */
+  | { kind: "hourSpan"; from: number; to: number }
+  | { kind: "weekdays"; weekdays: number[] }
+  | { kind: "daySpan"; firstDay: number; lastDay: number }
+  | { kind: "hasText" }
+  | { kind: "hasEmoji" }
+  | { kind: "hasMedia" }
+  | { kind: "hasLink" };
 
 /** A conversation session with the messages each selected person wrote in it. */
 export interface SessionSummary extends SessionInfo {
