@@ -77,7 +77,8 @@ fn overview_counts_text_media_links_and_likes() {
     assert_eq!(t.text_messages, 2);
     assert_eq!(t.words, 4);
     assert_eq!(t.characters, 20);
-    assert_eq!(t.unique_words, 3);
+    // "Hello" and "hello" stay distinct; the Words tab folds case later.
+    assert_eq!(t.unique_words, 4);
     assert_eq!(t.links, 1);
     assert_eq!(t.media.photo, 1);
     assert_eq!(t.media_total, 1);
@@ -94,7 +95,7 @@ fn overview_counts_text_media_links_and_likes() {
     assert_eq!(of(joy).totals.messages, 2);
     assert_eq!(of(bob).totals.messages, 2);
     assert_eq!(of(joy).share, 0.5);
-    assert_eq!(of(joy).totals.unique_words, 2);
+    assert_eq!(of(joy).totals.unique_words, 3);
     assert_eq!(of(bob).totals.links, 1);
 
     let lengths: Vec<i64> = o.length_histogram.iter().map(|b| b.total).collect();
