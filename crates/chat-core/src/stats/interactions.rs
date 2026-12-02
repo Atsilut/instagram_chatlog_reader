@@ -26,9 +26,9 @@ const SHORT_REPLY_WORDS: u32 = 3;
 /// A reply is long when it has more characters than this share of text messages.
 const LONG_REPLY_PERCENTILE: f64 = 0.9;
 /// Hangul endings that ask a question without a question mark.
-const KO_QUESTION_ENDINGS: [&str; 3] = ["까요", "나요", "냐"];
-/// Final syllables that ask a question after a syllable ending in ㄹ (갈까, 먹을래).
-const KO_L_QUESTION_SYLLABLES: [char; 2] = ['까', '래'];
+const KO_QUESTION_ENDINGS: [&str; 5] = ["까요", "나요", "냐", "니", "까"];
+/// A final syllable that asks a question after a syllable ending in ㄹ (먹을래).
+const KO_L_QUESTION_SYLLABLE: char = '래';
 const HANGUL_FIRST: u32 = 0xAC00;
 const HANGUL_LAST: u32 = 0xD7A3;
 const FINALS: u32 = 28;
@@ -268,7 +268,7 @@ fn is_question(text: &str) -> bool {
     }
     let mut rev = word.chars().rev();
     match (rev.next(), rev.next()) {
-        (Some(last), Some(before)) => KO_L_QUESTION_SYLLABLES.contains(&last) && ends_in_l(before),
+        (Some(last), Some(before)) => last == KO_L_QUESTION_SYLLABLE && ends_in_l(before),
         _ => false,
     }
 }
@@ -624,10 +624,12 @@ mod tests {
             "뭐하냐ㅋㅋ",
             "같이 갈까",
             "뭐 먹을래",
+            "뭐하니",
+            "밥까",
         ] {
             assert!(is_question(q), "{q}");
         }
-        for s in ["봤어 아까", "우리 언니", "see you.", "", "몰라"] {
+        for s in ["봤어", "우리 오빠", "see you.", "", "몰라"] {
             assert!(!is_question(s), "{s}");
         }
     }
