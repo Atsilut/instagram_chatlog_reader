@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useApi, type DeepProgress, type HitView, type IndexProgress, type SearchFilters, type SearchOrder, type ThreadSummary } from "../api";
-import { personName } from "../lib/format";
+import { activeTimeZone, personName, zonedMinute } from "../lib/format";
 import { useDisplaySettings } from "../lib/settings";
 import { DateField } from "./DateField";
 import { MessageHit } from "./MessageHit";
@@ -35,7 +35,8 @@ const IDLE: DeepRun = { running: false, progress: null, error: null };
 function dateToMinute(date: string, endOfDay: boolean): number | null {
   if (!date) return null;
   const [y, m, d] = date.split("-").map(Number);
-  return Date.UTC(y, m - 1, d) / 60_000 + (endOfDay ? 1439 : 0);
+  if (!y || !m || !d) return null;
+  return endOfDay ? zonedMinute(y, m - 1, d, 23, 59) : zonedMinute(y, m - 1, d);
 }
 
 export function SearchPanel({ threads, current, allChats, onOpen, onClose }: Props) {
@@ -64,6 +65,7 @@ export function SearchPanel({ threads, current, allChats, onOpen, onClose }: Pro
   const threadsById = useMemo(() => new Map(threads.map((t) => [t.id, t])), [threads]);
   const query = text.trim();
 
+  const zone = activeTimeZone();
   const filters: SearchFilters = useMemo(
     () => ({
       threadId: allChats ? null : (current?.id ?? null),
@@ -71,7 +73,7 @@ export function SearchPanel({ threads, current, allChats, onOpen, onClose }: Pro
       fromMinute: dateToMinute(from, false),
       toMinute: dateToMinute(to, true),
     }),
-    [allChats, current, participant, from, to],
+    [allChats, current, participant, from, to, zone],
   );
 
   useEffect(() => input.current?.focus(), []);

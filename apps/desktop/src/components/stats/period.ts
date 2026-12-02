@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { civilDate, zonedMinute } from "../../lib/format";
+
 /** The time span statistics cover. Months are 0-11; range dates are `YYYY-MM-DD` or empty. */
 export type Period =
   | { kind: "all" }
@@ -7,17 +9,24 @@ export type Period =
   | { kind: "month"; year: number; month: number }
   | { kind: "range"; from: string; to: string };
 
-const MS_PER_MINUTE = 60_000;
-
-// Message times are wall-clock minutes stored as if UTC, so periods are built in UTC too.
-const minuteAt = (year: number, month: number, day = 1) => Date.UTC(year, month, day) / MS_PER_MINUTE;
+// Period bounds are the selected timezone's calendar, stored as UTC minutes.
+const minuteAt = (year: number, month: number, day = 1) => zonedMinute(year, month, day);
 
 function isoMinute(iso: string): number | null {
   const [y, m, d] = iso.split("-").map(Number);
   return y && m && d ? minuteAt(y, m - 1, d) : null;
 }
 
-/** Inclusive wall-clock minute bounds; `null` means unbounded. */
+function endOfDay(iso: string): number | null {
+  const [y, m, d] = iso.split("-").map(Number);
+  return y && m && d ? zonedMinute(y, m - 1, d, 23, 59) : null;
+}
+
+function yearNow(): number {
+  return civilDate(Math.floor(Date.now() / 60_000)).year;
+}
+
+/** Inclusive minute bounds in the selected timezone; `null` means unbounded. */
 export function periodRange(p: Period): { fromMinute: number | null; toMinute: number | null } {
   switch (p.kind) {
     case "all":
@@ -26,24 +35,22 @@ export function periodRange(p: Period): { fromMinute: number | null; toMinute: n
       return { fromMinute: minuteAt(p.year, 0), toMinute: minuteAt(p.year + 1, 0) - 1 };
     case "month":
       return { fromMinute: minuteAt(p.year, p.month), toMinute: minuteAt(p.year, p.month + 1) - 1 };
-    case "range": {
-      const from = isoMinute(p.from);
-      const to = isoMinute(p.to);
-      return { fromMinute: from, toMinute: to === null ? null : to + 1439 };
-    }
+    case "range":
+      return { fromMinute: isoMinute(p.from), toMinute: endOfDay(p.to) };
   }
 }
 
 /** Calendar years from the first to the last message, newest first. */
 export function yearsBetween(firstMinute: number, lastMinute: number): number[] {
-  const first = new Date(firstMinute * MS_PER_MINUTE).getUTCFullYear();
-  const last = new Date(lastMinute * MS_PER_MINUTE).getUTCFullYear();
+  const first = civilDate(firstMinute).year;
+  const last = civilDate(lastMinute).year;
   return Array.from({ length: last - first + 1 }, (_, i) => last - i);
 }
 
-/** `YYYY-MM-DD` of a wall-clock minute. */
+/** `YYYY-MM-DD` of a minute in the selected timezone. */
 export function minuteIso(minute: number): string {
-  return new Date(minute * MS_PER_MINUTE).toISOString().slice(0, 10);
+  const { year, month, day } = civilDate(minute);
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
 /** A short label for a period choice. */
@@ -79,18 +86,14 @@ export function periodBefore(p: Period, bounds: { firstMinute: number; lastMinut
       const from = isoMinute(p.from);
       const to = isoMinute(p.to);
       if (from === null || to === null) {
-        return bounds ? { kind: "year", year: new Date(bounds.lastMinute * MS_PER_MINUTE).getUTCFullYear() - 1 } : { kind: "year", year: new Date().getUTCFullYear() - 1 };
+        return { kind: "year", year: (bounds ? civilDate(bounds.lastMinute).year : yearNow()) - 1 };
       }
       const length = to - from + 1;
       const prevTo = from - 1;
       const prevFrom = prevTo - length + 1;
       return { kind: "range", from: minuteIso(prevFrom), to: minuteIso(prevTo) };
     }
-    case "all": {
-      const year = bounds
-        ? new Date(bounds.lastMinute * MS_PER_MINUTE).getUTCFullYear() - 1
-        : new Date().getUTCFullYear() - 1;
-      return { kind: "year", year };
-    }
+    case "all":
+      return { kind: "year", year: (bounds ? civilDate(bounds.lastMinute).year : yearNow()) - 1 };
   }
 }

@@ -2,15 +2,14 @@
 
 import type { ReactNode } from "react";
 import type { DayRecord, MessageRecord, RecordStats, Response, Run, StatsFilter } from "../../api";
-import { dayNumber, formatDayNumber, formatDuration, formatMonthIndex } from "../../lib/format";
+import { civilDayRange, dayNumber, formatDayNumber, formatDuration, formatMonthIndex } from "../../lib/format";
 import { StatCard } from "./charts/StatCard";
 import { nameOf, num, TabBody, type TabContext } from "./common";
 import { statsKey, useStats } from "./useStats";
 
-/** The part of `base` that falls on `day` (days since 1970-01-01). */
+/** The part of `base` that falls on one civil day in the selected timezone. */
 function limitToDay(base: StatsFilter, day: number): StatsFilter {
-  const from = day * 1440;
-  const to = from + 1439;
+  const { fromMinute: from, toMinute: to } = civilDayRange(day);
   return {
     ...base,
     fromMinute: Math.max(base.fromMinute ?? from, from),

@@ -36,6 +36,45 @@ export function dayNumber(tsMinute: number): number {
   return Math.floor(Date.UTC(year, month - 1, day) / MS_PER_DAY);
 }
 
+/** Year, month (1-12), and day of a UTC instant in `timeZone`. */
+export function civilDate(tsMinute: number, timeZone = activeTimeZone()): { year: number; month: number; day: number } {
+  return zonedYmd(minuteDate(tsMinute), timeZone);
+}
+
+function zoneOffsetMs(utcMs: number, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(new Date(utcMs));
+  const map: Record<string, string> = {};
+  for (const part of parts) if (part.type !== "literal") map[part.type] = part.value;
+  const hour = map.hour === "24" ? 0 : Number(map.hour);
+  const asUtc = Date.UTC(Number(map.year), Number(map.month) - 1, Number(map.day), hour, Number(map.minute), Number(map.second));
+  return asUtc - utcMs;
+}
+
+/** UTC minutes of a wall-clock time in `timeZone`. `monthIndex` is 0-11. */
+export function zonedMinute(year: number, monthIndex: number, day: number, hour = 0, minute = 0, timeZone = activeTimeZone()): number {
+  const utcGuess = Date.UTC(year, monthIndex, day, hour, minute);
+  const corrected = utcGuess - zoneOffsetMs(utcGuess, timeZone);
+  return Math.floor((utcGuess - zoneOffsetMs(corrected, timeZone)) / 60_000);
+}
+
+/** Inclusive UTC minutes of one civil day in the selected timezone. */
+export function civilDayRange(day: number, timeZone = activeTimeZone()): { fromMinute: number; toMinute: number } {
+  const start = new Date(day * MS_PER_DAY);
+  const fromMinute = zonedMinute(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate(), 0, 0, timeZone);
+  const next = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate() + 1));
+  const toMinute = zonedMinute(next.getUTCFullYear(), next.getUTCMonth(), next.getUTCDate(), 0, 0, timeZone) - 1;
+  return { fromMinute, toMinute };
+}
+
 export const sortKeyMinute = (sortKey: number) => Math.floor(sortKey / SEQ_PER_MINUTE);
 
 type DateParts = Record<string, string>;
