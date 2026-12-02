@@ -29,9 +29,9 @@ const REPLY_BUCKETS: [(i64, i64); 6] = [
     (61, 360),
     (361, i64::MAX),
 ];
-const SHORT_REPLY_WORDS: u32 = 3;
+pub(crate) const SHORT_REPLY_WORDS: u32 = 3;
 /// A reply is long when it has more words than this share of replies.
-const LONG_REPLY_PERCENTILE: f64 = 0.9;
+pub(crate) const LONG_REPLY_PERCENTILE: f64 = 0.9;
 /// Hangul endings that ask a question without a question mark.
 const KO_QUESTION_ENDINGS: [&str; 5] = ["까요", "나요", "냐", "니", "까"];
 /// A final syllable that asks a question after a syllable ending in ㄹ (먹을래).
@@ -226,7 +226,7 @@ fn median(values: &mut [i64]) -> Option<f64> {
 }
 
 /// The nearest-rank percentile `p` (0..1) of `values`, or 0 when empty.
-fn percentile(values: &mut [u32], p: f64) -> u32 {
+pub(crate) fn percentile(values: &mut [u32], p: f64) -> u32 {
     if values.is_empty() {
         return 0;
     }
@@ -260,7 +260,7 @@ fn ends_in_l(c: char) -> bool {
 
 /// Whether text (without URLs) asks a question: it has a question mark, or its last
 /// Hangul word ends like a question.
-fn is_question(text: &str) -> bool {
+pub(crate) fn is_question(text: &str) -> bool {
     if text.contains(['?', '？']) {
         return true;
     }

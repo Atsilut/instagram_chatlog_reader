@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use crate::{query, Result};
 
 pub use compare::{compare, Comparison, MarkCount, PersonComparison};
-pub use drill::{drill, DrillQuery};
+pub use drill::{drill, DrillQuery, LetterCase, ReplyLength, SessionEdge};
 pub use emoji::{
     emoji, DistinctiveEmoji, EmojiStats, Expressions, LabelCount, PersonEmoji, StretchedWord,
 };

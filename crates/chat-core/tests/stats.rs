@@ -1239,3 +1239,172 @@ fn session_list_agrees_with_activity_and_minute_ranges() {
     assert_eq!(joy_messages, vec![1, 1, 1]);
     assert!(list.sessions.iter().all(|s| s.by_person == vec![1]));
 }
+
+#[test]
+fn drill_counts_match_the_statistics() {
+    use stats::{DrillQuery as Q, LetterCase, ReplyLength, SessionEdge};
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, id) = chat(
+        tmp.path(),
+        "trip_222",
+        "Weekend trip",
+        &[
+            m("Ann", "Jul 02, 2025 1:00 am", "HELLO THERE").photo("1.jpg"),
+            m("Ann", "Jul 02, 2025 1:05 am", "still up"),
+            m(ME, "Jul 02, 2025 9:05 am", "yes"),
+            m("Cat", "Jul 02, 2025 9:06 am", "me too"),
+            m(ME, "Jul 02, 2025 11:00 am", "lunch?"),
+            m("Cat", "Jul 02, 2025 11:02 am", "sure"),
+            m("Cat", "Jul 02, 2025 11:03 am", "where"),
+            m("Ann", "Jul 05, 2025 10:00 am", "see https://example.com/x"),
+            m(ME, "Jul 05, 2025 10:04 am", "mIxEd Case"),
+        ],
+    );
+    let filter = whole(id);
+    let options = stats::StatsOptions::default();
+    let count = |q: Q| {
+        stats::drill(lib.conn(), &filter, &options, &q)
+            .unwrap()
+            .len() as i64
+    };
+    let o = stats::overview(lib.conn(), &filter).unwrap();
+    let i = stats::interactions(lib.conn(), &filter, &options).unwrap();
+    let a = stats::activity(lib.conn(), &filter, &options).unwrap();
+    let w = stats::words(lib.conn(), &filter, &options).unwrap();
+    let e = stats::emoji(lib.conn(), &filter).unwrap();
+
+    for b in &o.length_histogram {
+        assert_eq!(
+            count(Q::LengthBucket {
+                min: b.min,
+                max: b.max
+            }),
+            b.total,
+            "length {}..{:?}",
+            b.min,
+            b.max
+        );
+    }
+    for b in &o.words_histogram {
+        assert_eq!(
+            count(Q::WordBucket {
+                min: b.min,
+                max: b.max
+            }),
+            b.total,
+            "words {}..{:?}",
+            b.min,
+            b.max
+        );
+    }
+    assert_eq!(
+        count(Q::Capitalization {
+            pattern: LetterCase::Upper
+        }),
+        w.people
+            .iter()
+            .map(|p| p.capitalization.all_caps)
+            .sum::<i64>()
+    );
+    assert_eq!(
+        count(Q::Capitalization {
+            pattern: LetterCase::Lower
+        }),
+        w.people
+            .iter()
+            .map(|p| p.capitalization.lowercase)
+            .sum::<i64>()
+    );
+    assert_eq!(
+        count(Q::Capitalization {
+            pattern: LetterCase::Capitalized
+        }),
+        w.people
+            .iter()
+            .map(|p| p.capitalization.capitalized)
+            .sum::<i64>()
+    );
+    assert_eq!(
+        count(Q::Capitalization {
+            pattern: LetterCase::Mixed
+        }),
+        w.people.iter().map(|p| p.capitalization.mixed).sum::<i64>()
+    );
+
+    assert_eq!(
+        count(Q::Questions),
+        i.people.iter().map(|p| p.questions).sum::<i64>()
+    );
+    assert_eq!(
+        count(Q::ReplyLength {
+            length: ReplyLength::Short
+        }),
+        i.people.iter().map(|p| p.short_replies).sum::<i64>()
+    );
+    assert_eq!(
+        count(Q::ReplyLength {
+            length: ReplyLength::Long
+        }),
+        i.people.iter().map(|p| p.long_replies).sum::<i64>()
+    );
+    for hour in 0..24 {
+        assert_eq!(
+            count(Q::ResponseHour { hour }),
+            i.by_hour[hour as usize].count,
+            "hour {hour}"
+        );
+    }
+    assert_eq!(
+        count(Q::SessionEdge {
+            edge: SessionEdge::Start
+        }),
+        a.sessions.count
+    );
+    assert_eq!(
+        count(Q::SessionEdge {
+            edge: SessionEdge::End
+        }),
+        a.sessions.count
+    );
+    assert_eq!(count(Q::HourSpan { from: 0, to: 4 }), a.late_night.messages);
+    assert_eq!(
+        count(Q::Weekdays {
+            weekdays: vec![0, 6]
+        }),
+        a.weekend.weekend_messages
+    );
+    assert_eq!(
+        count(Q::Weekdays {
+            weekdays: vec![1, 2, 3, 4, 5]
+        }),
+        a.weekend.weekday_messages
+    );
+    let streak = a.streak.unwrap();
+    let on_streak: i64 = a
+        .days
+        .iter()
+        .filter(|d| (streak.first_day..=streak.last_day).contains(&d.day))
+        .map(|d| d.total)
+        .sum::<i64>();
+    assert_eq!(
+        count(Q::DaySpan {
+            first_day: streak.first_day,
+            last_day: streak.last_day
+        }),
+        on_streak
+    );
+    assert_eq!(
+        count(Q::DoubleTexts),
+        i.people
+            .iter()
+            .map(|p| p.double_texts + p.consecutive)
+            .sum::<i64>()
+    );
+    assert_eq!(count(Q::HasText), o.total.text_messages);
+    assert_eq!(
+        count(Q::HasEmoji),
+        e.people.iter().map(|p| p.messages_with_emoji).sum::<i64>()
+    );
+    assert_eq!(count(Q::HasMedia), 1);
+    assert_eq!(count(Q::HasLink), 1);
+}
