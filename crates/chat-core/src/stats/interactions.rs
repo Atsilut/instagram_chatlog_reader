@@ -19,9 +19,16 @@ use super::sessions::SessionBuilder;
 use super::{people, ratio, text, StatsFilter, StatsOptions};
 use crate::Result;
 
-/// Inclusive lower edges of the response-time buckets, in minutes: under 1 minute,
-/// 1-4, 5-14, 15-59, 1-6 hours, and 6 hours up to the window.
-const BUCKET_STARTS: [i64; 6] = [0, 1, 5, 15, 60, 360];
+/// Inclusive reply-time ranges, in minutes. The last range runs through the reply
+/// window, and only when that window is longer than 6 hours.
+const REPLY_BUCKETS: [(i64, i64); 6] = [
+    (0, 0),
+    (1, 5),
+    (6, 15),
+    (16, 60),
+    (61, 360),
+    (361, i64::MAX),
+];
 const SHORT_REPLY_WORDS: u32 = 3;
 /// A reply is long when it has more characters than this share of text messages.
 const LONG_REPLY_PERCENTILE: f64 = 0.9;
@@ -228,17 +235,15 @@ fn percentile(values: &mut [u32], p: f64) -> u32 {
     values[rank.clamp(1, values.len()) - 1]
 }
 
-/// The buckets that fit under `cap`; the last one ends at `cap`.
+/// The buckets that fit under `cap`. A range that starts inside the window ends at
+/// `cap` when the window is shorter than the range.
 fn buckets(cap: i64, people: usize) -> Vec<ResponseBucket> {
-    BUCKET_STARTS
+    REPLY_BUCKETS
         .iter()
-        .enumerate()
-        .filter(|(_, &min)| min <= cap)
-        .map(|(i, &min)| ResponseBucket {
+        .filter(|(min, _)| *min <= cap)
+        .map(|&(min, max)| ResponseBucket {
             min,
-            max: BUCKET_STARTS
-                .get(i + 1)
-                .map_or(cap, |&next| (next - 1).min(cap)),
+            max: max.min(cap),
             total: 0,
             by_person: vec![0; people],
         })
@@ -578,16 +583,13 @@ mod tests {
 
     #[test]
     fn buckets_end_at_the_cap() {
-        assert_eq!(edges(60), [(0, 0), (1, 4), (5, 14), (15, 59), (60, 60)]);
-        assert_eq!(
-            edges(360),
-            [(0, 0), (1, 4), (5, 14), (15, 59), (60, 359), (360, 360)]
-        );
+        assert_eq!(edges(60), [(0, 0), (1, 5), (6, 15), (16, 60)]);
+        assert_eq!(edges(360), [(0, 0), (1, 5), (6, 15), (16, 60), (61, 360)]);
         assert_eq!(
             edges(720),
-            [(0, 0), (1, 4), (5, 14), (15, 59), (60, 359), (360, 720)]
+            [(0, 0), (1, 5), (6, 15), (16, 60), (61, 360), (361, 720)]
         );
-        assert_eq!(edges(10), [(0, 0), (1, 4), (5, 10)]);
+        assert_eq!(edges(10), [(0, 0), (1, 5), (6, 10)]);
     }
 
     fn response(minutes: i64, sort_key: i64) -> Response {

@@ -711,7 +711,7 @@ fn replies_pair_across_sessions_within_the_window() {
     assert_eq!(of(joy).responses.median_minutes, Some(0.5));
 
     let totals: Vec<i64> = i.histogram.iter().map(|b| b.total).collect();
-    assert_eq!(totals, vec![1, 2, 0, 1, 0, 0]);
+    assert_eq!(totals, vec![1, 2, 0, 1, 0]);
     assert_eq!(i.histogram.last().unwrap().max, 360);
     assert_eq!(i.by_hour.len(), 24);
     assert_eq!((i.by_hour[8].count, i.by_hour[9].count), (1, 3));
@@ -1135,9 +1135,9 @@ fn drill_lists_the_replies_of_each_response_bucket() {
         assert_buckets_drill(&lib, &whole(id), &options);
         assert_buckets_drill(&lib, &joy_only, &options);
     }
-    let slow = stats::DrillQuery::ResponseBucket { min: 15, max: 59 };
+    let slow = stats::DrillQuery::ResponseBucket { min: 16, max: 60 };
     assert_eq!(drilled(&lib, &whole(id), slow), ["yes sorry"]);
-    let quick = stats::DrillQuery::ResponseBucket { min: 1, max: 4 };
+    let quick = stats::DrillQuery::ResponseBucket { min: 1, max: 5 };
     let texts = drilled_with(&lib, &whole(id), &reply_options(360, &["like"]), quick);
     assert_eq!(texts, ["no worries"]);
 
