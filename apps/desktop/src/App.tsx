@@ -170,7 +170,7 @@ export default function App() {
           />
           {thread && statsFor === thread.id && (
             <StatsView
-              key={`${thread.id}:${transcriptEpoch}`}
+              key={`stats-${thread.id}:${transcriptEpoch}`}
               thread={thread}
               hidden={view !== "stats"}
               onBack={() => setView("chat")}
@@ -179,8 +179,9 @@ export default function App() {
           )}
           {thread && view === "stats" ? null : thread ? (
             <ChatView
-              key={`${thread.id}:${transcriptEpoch}`}
+              key={`chat-${thread.id}:${transcriptEpoch}`}
               thread={thread}
+              onBackToStats={statsFor === thread.id ? () => setView("stats") : undefined}
               target={jump?.threadId === thread.id ? jump.sortKey : undefined}
               jumpNonce={jump?.threadId === thread.id ? jump.nonce : undefined}
               onPeople={() => setPeopleOpen(true)}

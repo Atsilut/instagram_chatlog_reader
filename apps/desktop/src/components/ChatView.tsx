@@ -49,13 +49,15 @@ interface Props {
   onPeople: () => void;
   onSearch: () => void;
   onStats: () => void;
+  /** Returns to the statistics exploration this message was opened from. */
+  onBackToStats?: () => void;
   /** Leaves a jumped-to position and shows the newest messages. */
   onLatest: () => void;
   onSetHidden: () => void;
   onDelete: () => void;
 }
 
-export function ChatView({ thread, target, jumpNonce, onPeople, onSearch, onStats, onLatest, onSetHidden, onDelete }: Props) {
+export function ChatView({ thread, target, jumpNonce, onPeople, onSearch, onStats, onBackToStats, onLatest, onSetHidden, onDelete }: Props) {
   const api = useApi();
   useDisplaySettings();
   const [msgs, setMsgs] = useState<MessageView[]>([]);
@@ -134,6 +136,11 @@ export function ChatView({ thread, target, jumpNonce, onPeople, onSearch, onStat
   return (
     <section className="flex min-w-0 flex-1 flex-col">
       <header className="flex items-center gap-3 border-b border-zinc-200 px-5 py-3 dark:border-zinc-800">
+        {onBackToStats && (
+          <button className="rounded-lg px-2 py-1.5 text-sm text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800" onClick={onBackToStats} title="Back to statistics">
+            ‹ Statistics
+          </button>
+        )}
         <Avatar name={title} seed={thread.participants.find((p) => !p.isOwner)?.id ?? thread.id} size="md" />
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-[15px] font-semibold">{title}</h1>
