@@ -2,12 +2,10 @@
 
 import type { ReactNode } from "react";
 import type { DayRecord, MessageRecord, RecordStats, Response, Run, StatsFilter } from "../../api";
-import { formatDayNumber, formatDuration, formatMonthIndex } from "../../lib/format";
+import { dayNumber, formatDayNumber, formatDuration, formatMonthIndex } from "../../lib/format";
 import { StatCard } from "./charts/StatCard";
 import { nameOf, num, TabBody, type TabContext } from "./common";
 import { statsKey, useStats } from "./useStats";
-
-const dayOf = (minute: number) => Math.floor(minute / 1440);
 
 /** The part of `base` that falls on `day` (days since 1970-01-01). */
 function limitToDay(base: StatsFilter, day: number): StatsFilter {
@@ -47,7 +45,7 @@ function Records({ r, ctx }: { r: RecordStats; ctx: TabContext }) {
   const onOpen = (sortKey: number | undefined) => (sortKey === undefined ? undefined : () => open(sortKey));
 
   const message = (label: string, m: MessageRecord | null, value: (m: MessageRecord) => string) => (
-    <StatCard label={label} value={m ? value(m) : "–"} hint={m ? `${name(m.participantId)} · ${formatDayNumber(dayOf(m.minute))} · “${m.preview}”` : undefined} onClick={onOpen(m?.sortKey)} />
+    <StatCard label={label} value={m ? value(m) : "–"} hint={m ? `${name(m.participantId)} · ${formatDayNumber(dayNumber(m.minute))} · “${m.preview}”` : undefined} onClick={onOpen(m?.sortKey)} />
   );
   const day = (label: string, d: DayRecord | null, unit: string) => (
     <StatCard
@@ -61,12 +59,12 @@ function Records({ r, ctx }: { r: RecordStats; ctx: TabContext }) {
     <StatCard
       label={label}
       value={x ? formatDuration(x.minutes) : "–"}
-      hint={x ? `${name(x.participantId)} to ${name(x.toParticipantId)} · ${formatDayNumber(dayOf(x.minute))}` : undefined}
+      hint={x ? `${name(x.participantId)} to ${name(x.toParticipantId)} · ${formatDayNumber(dayNumber(x.minute))}` : undefined}
       onClick={onOpen(x?.sortKey)}
     />
   );
   const run = (label: string, x: Run | null, value: (x: Run) => string, detail: (x: Run) => string) => (
-    <StatCard label={label} value={x ? value(x) : "–"} hint={x ? `${name(x.participantId)} · ${detail(x)} · ${formatDayNumber(dayOf(x.startMinute))}` : undefined} onClick={onOpen(x?.firstSortKey)} />
+    <StatCard label={label} value={x ? value(x) : "–"} hint={x ? `${name(x.participantId)} · ${detail(x)} · ${formatDayNumber(dayNumber(x.startMinute))}` : undefined} onClick={onOpen(x?.firstSortKey)} />
   );
   const { longestConversation: conv, longestSilence: silence, topWordDay: word, mostActiveMonth: month, mostActiveYear: year } = r;
 
@@ -114,13 +112,13 @@ function Records({ r, ctx }: { r: RecordStats; ctx: TabContext }) {
         <StatCard
           label="Longest conversation"
           value={conv ? formatDuration(conv.minutes) : "–"}
-          hint={conv ? `${num(conv.messages)} messages · ${formatDayNumber(dayOf(conv.startMinute))}` : undefined}
+          hint={conv ? `${num(conv.messages)} messages · ${formatDayNumber(dayNumber(conv.startMinute))}` : undefined}
           onClick={
             conv
               ? () =>
                   ctx.drill(
                     { kind: "session", firstSortKey: conv.firstSortKey, lastSortKey: conv.lastSortKey },
-                    `Longest conversation · ${formatDayNumber(dayOf(conv.startMinute))}`,
+                    `Longest conversation · ${formatDayNumber(dayNumber(conv.startMinute))}`,
                   )
               : undefined
           }
@@ -128,7 +126,7 @@ function Records({ r, ctx }: { r: RecordStats; ctx: TabContext }) {
         <StatCard
           label="Longest silence"
           value={silence ? formatDuration(silence.minutes) : "–"}
-          hint={silence ? `${formatDayNumber(dayOf(silence.fromMinute))} – ${formatDayNumber(dayOf(silence.toMinute))}` : undefined}
+          hint={silence ? `${formatDayNumber(dayNumber(silence.fromMinute))} – ${formatDayNumber(dayNumber(silence.toMinute))}` : undefined}
           onClick={onOpen(silence?.afterSortKey)}
         />
         {run("Most consecutive messages", r.mostConsecutive, (x) => `${num(x.messages)} messages`, (x) => `over ${formatDuration(x.minutes)}`)}

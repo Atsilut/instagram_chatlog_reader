@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { Virtuoso } from "react-virtuoso";
 import type { ComparisonStats, SessionList, SessionSummary, StatsFilter } from "../../api";
-import { avatarColor, formatDayNumber, formatDuration, formatStamp } from "../../lib/format";
+import { avatarColor, dayNumber, formatDayNumber, formatDuration, formatStamp } from "../../lib/format";
 import { ComparisonTable } from "./ComparisonTable";
 import { Segmented } from "./WordsTab";
 import { nameOf, num, type TabContext } from "./common";
@@ -117,7 +117,7 @@ function Sessions({
                 onShow={() =>
                   ctx.drill(
                     { kind: "session", firstSortKey: s.firstSortKey, lastSortKey: s.lastSortKey },
-                    `Conversation · ${formatDayNumber(Math.floor(s.startMinute / 1440))}`,
+                    `Conversation · ${formatDayNumber(dayNumber(s.startMinute))}`,
                   )
                 }
               />
@@ -203,7 +203,7 @@ function SessionPair({ ctx, a, b }: { ctx: TabContext; a: SessionSummary; b: Ses
   const cb = useStats<ComparisonStats>(ctx.cache, statsKey("compare", filterB, sessionGapMin, responseMaxMin, responseExcludeKinds), () =>
     ctx.api.statsCompare(filterB, ctx.options),
   );
-  const label = (s: SessionSummary) => formatDayNumber(Math.floor(s.startMinute / 1440));
+  const label = (s: SessionSummary) => formatDayNumber(dayNumber(s.startMinute));
 
   if (ca.error || cb.error) return <p className="text-sm text-red-500">{ca.error ?? cb.error}</p>;
   if (!ca.data || !cb.data) return <p className="py-8 text-center text-sm text-zinc-500">Comparing conversations...</p>;

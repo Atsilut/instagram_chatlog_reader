@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { ActivityStats, Point } from "../../api";
-import { avatarColor, formatDayNumber, formatDuration, formatHour, formatMinuteOfDay, formatMonthIndex, seriesFill, weekdayLabels, weekStartsOn } from "../../lib/format";
+import { avatarColor, dayNumber, formatDayNumber, formatDuration, formatHour, formatMinuteOfDay, formatMonthIndex, seriesFill, weekdayLabels, weekStartsOn } from "../../lib/format";
 import { useDisplaySettings } from "../../lib/settings";
 import { BarChart, Legend, type BarGroup, type BarSeries } from "./charts/BarChart";
 import { CalendarHeatmap } from "./charts/CalendarHeatmap";
@@ -187,13 +187,13 @@ function Activity({ a, ctx }: { a: ActivityStats; ctx: TabContext }) {
           <StatCard
             label="Longest conversation"
             value={sessions.longest ? formatDuration(sessions.longest.minutes) : "–"}
-            hint={sessions.longest ? `${num(sessions.longest.messages)} messages · ${formatDayNumber(Math.floor(sessions.longest.startMinute / 1440))}` : undefined}
+            hint={sessions.longest ? `${num(sessions.longest.messages)} messages · ${formatDayNumber(dayNumber(sessions.longest.startMinute))}` : undefined}
             onClick={
               sessions.longest
                 ? () =>
                     ctx.drill(
                       { kind: "session", firstSortKey: sessions.longest!.firstSortKey, lastSortKey: sessions.longest!.lastSortKey },
-                      `Longest conversation · ${formatDayNumber(Math.floor(sessions.longest!.startMinute / 1440))}`,
+                      `Longest conversation · ${formatDayNumber(dayNumber(sessions.longest!.startMinute))}`,
                     )
                 : undefined
             }
@@ -201,7 +201,7 @@ function Activity({ a, ctx }: { a: ActivityStats; ctx: TabContext }) {
           <StatCard
             label="Longest silence"
             value={longestGap ? formatDuration(longestGap.minutes) : "–"}
-            hint={longestGap ? `${formatDayNumber(Math.floor(longestGap.fromMinute / 1440))} – ${formatDayNumber(Math.floor(longestGap.toMinute / 1440))}` : undefined}
+            hint={longestGap ? `${formatDayNumber(dayNumber(longestGap.fromMinute))} – ${formatDayNumber(dayNumber(longestGap.toMinute))}` : undefined}
             onClick={longestGap ? () => open(longestGap.afterSortKey) : undefined}
           />
         </div>

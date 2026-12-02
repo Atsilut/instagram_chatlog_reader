@@ -1,21 +1,46 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { ParticipantInfo, ThreadSummary } from "../api";
-import { getDisplaySettings, type AppLanguage, type TimeStyle } from "./settings";
+import { computerTimeZone, getDisplaySettings, type AppLanguage, type TimeStyle } from "./settings";
 
 export const SEQ_PER_MINUTE = 10_000;
 
-// Export times are wall-clock times without a timezone, stored as if UTC. Formatting
-// in UTC shows them exactly as Instagram printed them.
+// Message times are UTC instants. The chat shows them in the timezone chosen in
+// Settings, or the computer's zone. A clock or a chosen calendar date is a label,
+// not an instant, and stays on the clock it was given.
+const UTC = "UTC";
+const MS_PER_DAY = 86_400_000;
 const LOCALE: Record<AppLanguage, string> = { en: "en", ko: "ko", ja: "ja", es: "es" };
 
+/** The zone message times are shown in. */
+export function activeTimeZone(): string {
+  return getDisplaySettings().timeZone ?? computerTimeZone();
+}
+
 export const minuteDate = (tsMinute: number) => new Date(tsMinute * 60_000);
-export const dayNumber = (tsMinute: number) => Math.floor(tsMinute / 1440);
+
+function zonedYmd(date: Date, timeZone: string): { year: number; month: number; day: number } {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const num = (type: string) => Number(parts.find((part) => part.type === type)?.value);
+  return { year: num("year"), month: num("month"), day: num("day") };
+}
+
+/** Civil day of a UTC instant in the selected timezone, counted from 1970-01-01. */
+export function dayNumber(tsMinute: number): number {
+  const { year, month, day } = zonedYmd(minuteDate(tsMinute), activeTimeZone());
+  return Math.floor(Date.UTC(year, month - 1, day) / MS_PER_DAY);
+}
+
 export const sortKeyMinute = (sortKey: number) => Math.floor(sortKey / SEQ_PER_MINUTE);
 
 type DateParts = Record<string, string>;
 
-function dateParts(date: Date, language: AppLanguage, timeStyle: TimeStyle): DateParts {
+function dateParts(date: Date, language: AppLanguage, timeStyle: TimeStyle, timeZone: string): DateParts {
   const parts: DateParts = {};
   for (const part of new Intl.DateTimeFormat(LOCALE[language], {
     weekday: "long",
@@ -25,7 +50,7 @@ function dateParts(date: Date, language: AppLanguage, timeStyle: TimeStyle): Dat
     hour: "numeric",
     minute: "2-digit",
     hourCycle: timeStyle === "uk" ? "h23" : "h12",
-    timeZone: "UTC",
+    timeZone,
   }).formatToParts(date)) {
     if (part.type !== "literal") parts[part.type] = part.value;
   }
@@ -53,21 +78,24 @@ function dateText(parts: DateParts, style: TimeStyle, language: AppLanguage, wit
   return withYear ? `${day}/${month}/${year}` : `${day}/${month}`;
 }
 
-/** The local wall clock now, in the same "minutes as if UTC" form as message times. */
+/** UTC minutes of the current instant. Callers turn this into a day in the selected zone. */
 function nowMinute(): number {
-  const now = new Date();
-  return Math.floor((now.getTime() - now.getTimezoneOffset() * 60_000) / 60_000);
+  return Math.floor(Date.now() / 60_000);
 }
 
 function sameYear(a: Date, b: Date) {
-  return a.getUTCFullYear() === b.getUTCFullYear();
+  const zone = activeTimeZone();
+  return zonedYmd(a, zone).year === zonedYmd(b, zone).year;
 }
 
-/** Chat timeline date, such as "16 Jan 2025". The search date picker stays numeric. */
-function timelineDate(date: Date, language: AppLanguage, style: TimeStyle, withYear: boolean): string {
-  const month = new Intl.DateTimeFormat(LOCALE[language], { month: "short", timeZone: "UTC" }).format(date);
-  const day = date.getUTCDate();
-  const year = date.getUTCFullYear();
+function zonedWeekday(date: Date, language: AppLanguage, timeZone: string): string {
+  return new Intl.DateTimeFormat(LOCALE[language], { weekday: "long", timeZone }).format(date);
+}
+
+/** Chat timeline date, such as "16 Jan 2025". The day comes from the zone's calendar, not the clock fields. */
+function timelineDate(date: Date, language: AppLanguage, style: TimeStyle, withYear: boolean, timeZone: string): string {
+  const month = new Intl.DateTimeFormat(LOCALE[language], { month: "short", timeZone }).format(date);
+  const { year, day } = zonedYmd(date, timeZone);
   if (language === "ko") {
     if (style === "us") return withYear ? `${month} ${day}일, ${year}년` : `${month} ${day}일`;
     if (style === "kr") return withYear ? `${year}년 ${month} ${day}일` : `${month} ${day}일`;
@@ -86,11 +114,12 @@ function timelineDate(date: Date, language: AppLanguage, style: TimeStyle, withY
 
 function rendered(tsMinute: number, withDate: boolean, withYear: boolean, withWeekday: boolean): string {
   const { language, timeStyle } = getDisplaySettings();
+  const zone = activeTimeZone();
   const date = minuteDate(tsMinute);
-  const time = clock(dateParts(date, language, timeStyle));
+  const time = clock(dateParts(date, language, timeStyle, zone));
   if (!withDate) return time;
-  const text = timelineDate(date, language, timeStyle, withYear);
-  const weekday = dateParts(date, language, timeStyle).weekday;
+  const text = timelineDate(date, language, timeStyle, withYear, zone);
+  const weekday = zonedWeekday(date, language, zone);
   const dated = withWeekday && weekday ? `${weekday}, ${text}` : text;
   return `${dated}, ${time}`;
 }
@@ -107,9 +136,10 @@ export const formatFullStamp = (tsMinute: number) => rendered(tsMinute, true, tr
 /** Day separator: weekday and the full date, without the time. */
 export function formatDay(tsMinute: number): string {
   const { language, timeStyle } = getDisplaySettings();
+  const zone = activeTimeZone();
   const date = minuteDate(tsMinute);
-  const text = timelineDate(date, language, timeStyle, true);
-  const weekday = dateParts(date, language, timeStyle).weekday;
+  const text = timelineDate(date, language, timeStyle, true, zone);
+  const weekday = zonedWeekday(date, language, zone);
   return weekday ? `${weekday}, ${text}` : text;
 }
 
@@ -118,7 +148,7 @@ export function formatListDate(tsMinute: number): string {
   const now = nowMinute();
   if (dayNumber(tsMinute) === dayNumber(now)) return rendered(tsMinute, false, false, false);
   const { language, timeStyle } = getDisplaySettings();
-  return timelineDate(minuteDate(tsMinute), language, timeStyle, !sameYear(minuteDate(tsMinute), minuteDate(now)));
+  return timelineDate(minuteDate(tsMinute), language, timeStyle, !sameYear(minuteDate(tsMinute), minuteDate(now)), activeTimeZone());
 }
 
 /** A chosen calendar day, written with the current language and time style. `iso` is `YYYY-MM-DD`. */
@@ -126,7 +156,7 @@ export function formatCalendarDate(iso: string): string {
   const [y, m, d] = iso.split("-").map(Number);
   if (!y || !m || !d) return iso;
   const { language, timeStyle } = getDisplaySettings();
-  const parts = dateParts(new Date(Date.UTC(y, m - 1, d, 12)), language, timeStyle);
+  const parts = dateParts(new Date(Date.UTC(y, m - 1, d, 12)), language, timeStyle, UTC);
   return dateText(parts, timeStyle, language, true);
 }
 
@@ -157,7 +187,7 @@ export function calendarMonthTitle(year: number, monthIndex: number, language: A
 /** A fixed afternoon, so the settings screen can show what a style looks like. */
 export function formatSample(language: AppLanguage, timeStyle: TimeStyle): string {
   const date = new Date(Date.UTC(2025, 6, 18, 14, 15));
-  return `${timelineDate(date, language, timeStyle, true)}, ${clock(dateParts(date, language, timeStyle))}`;
+  return `${timelineDate(date, language, timeStyle, true, UTC)}, ${clock(dateParts(date, language, timeStyle, UTC))}`;
 }
 
 /** A span of whole minutes, such as "45 min", "2h 5m" or "3d 4h". Exports have minute precision. */
@@ -177,7 +207,7 @@ export function formatDuration(minutes: number): string {
 /** A time of day (minutes after midnight) in the current clock style. */
 export function formatMinuteOfDay(minuteOfDay: number): string {
   const { language, timeStyle } = getDisplaySettings();
-  return clock(dateParts(minuteDate(minuteOfDay), language, timeStyle));
+  return clock(dateParts(minuteDate(minuteOfDay), language, timeStyle, UTC));
 }
 
 /** A short hour label for chart axes, such as "3 PM" or "15". */
@@ -191,7 +221,7 @@ export function formatHour(hour: number): string {
 /** A day number (days since 1970-01-01) as a timeline date with the year. */
 export function formatDayNumber(day: number): string {
   const { language, timeStyle } = getDisplaySettings();
-  return timelineDate(minuteDate(day * 1440), language, timeStyle, true);
+  return timelineDate(minuteDate(day * 1440), language, timeStyle, true, UTC);
 }
 
 /** A month index (`year * 12 + month0`), such as "Jul 2025". */

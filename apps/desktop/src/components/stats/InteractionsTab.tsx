@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { InteractionStats, Response, ResponseBucket, Run } from "../../api";
-import { avatarColor, formatDayNumber, formatDuration, formatHour, seriesFill } from "../../lib/format";
+import { avatarColor, dayNumber, formatDayNumber, formatDuration, formatHour, seriesFill } from "../../lib/format";
 import { BarChart, Legend, TOTAL_FILL, type BarMarker, type BarSeries } from "./charts/BarChart";
 import { ChartCard, StatCard } from "./charts/StatCard";
 import { CompareSection } from "./CompareSection";
@@ -53,8 +53,8 @@ function Interactions({ i, ctx }: { i: InteractionStats; ctx: TabContext }) {
         ...(r.medianMinutes !== null ? [{ at: bucketPosition(i.histogram, r.medianMinutes), label: `median ${minutes(r.medianMinutes)}` }] : []),
       ]
     : [];
-  const replyHint = (x: Response | null) => (x ? `${name(x.participantId)} · ${formatDayNumber(Math.floor(x.minute / 1440))}` : undefined);
-  const runHint = (x: Run | null) => (x ? `${name(x.participantId)} · ${num(x.messages)} messages · ${formatDayNumber(Math.floor(x.startMinute / 1440))}` : undefined);
+  const replyHint = (x: Response | null) => (x ? `${name(x.participantId)} · ${formatDayNumber(dayNumber(x.minute))}` : undefined);
+  const runHint = (x: Run | null) => (x ? `${name(x.participantId)} · ${num(x.messages)} messages · ${formatDayNumber(dayNumber(x.startMinute))}` : undefined);
 
   return (
     <>

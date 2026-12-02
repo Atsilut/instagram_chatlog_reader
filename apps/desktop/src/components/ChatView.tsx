@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Virtuoso } from "react-virtuoso";
 import { useApi, type MessageView, type ParticipantInfo, type ThreadSummary } from "../api";
-import { avatarColor, dayNumber, formatDay, formatFullStamp, formatStamp, initials, personName, threadTitle } from "../lib/format";
+import { activeTimeZone, avatarColor, dayNumber, formatDay, formatFullStamp, formatStamp, initials, personName, threadTitle } from "../lib/format";
 import { useDisplaySettings } from "../lib/settings";
 import { Lightbox, Part } from "./Parts";
 
@@ -98,7 +98,16 @@ export function ChatView({ thread, target, jumpNonce, onPeople, onSearch, onStat
     };
   }, [api, thread.id, target, jumpNonce]);
 
-  const rows = useMemo(() => buildRows(msgs), [msgs]);
+  const zone = activeTimeZone();
+  const rows = useMemo(() => buildRows(msgs), [msgs, zone]);
+  const laidOut = useRef({ zone, count: rows.length });
+  useEffect(() => {
+    if (laidOut.current.zone !== zone) {
+      const delta = rows.length - laidOut.current.count;
+      if (delta !== 0) setFirstIndex((index) => index - delta);
+    }
+    laidOut.current = { zone, count: rows.length };
+  }, [zone, rows.length]);
 
   const loadOlder = useCallback(async () => {
     const current = msgsRef.current;

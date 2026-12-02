@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { OverviewStats } from "../../api";
-import { avatarColor, formatDayNumber, formatMonthIndex, seriesFill, seriesStroke, seriesText } from "../../lib/format";
+import { avatarColor, dayNumber, formatDayNumber, formatMonthIndex, seriesFill, seriesStroke, seriesText } from "../../lib/format";
 import { Legend } from "./charts/BarChart";
 import { ChartCard, StatCard } from "./charts/StatCard";
 import { LineChart } from "./charts/LineChart";
@@ -24,7 +24,7 @@ export function OverviewTab({ ctx }: { ctx: TabContext }) {
 
 function Overview({ o, ctx }: { o: OverviewStats; ctx: TabContext }) {
   const t = o.total;
-  const day = (minute: number | null) => (minute === null ? "" : formatDayNumber(Math.floor(minute / 1440)));
+  const day = (minute: number | null) => (minute === null ? "" : formatDayNumber(dayNumber(minute)));
   return (
     <>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
