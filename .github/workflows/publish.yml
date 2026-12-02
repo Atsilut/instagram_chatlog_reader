@@ -71,10 +71,6 @@ jobs:
           fail_on_unmatched_files: true
           files: release/*
           body: |
-            Instagram Chat Viewer ${{ inputs.tag }} reads a local Instagram HTML export on your computer.
-
-            The packages come from the latest successful builds on `release/windows`, `release/mac`, and `release/linux`.
-
             The macOS Intel and Linux packages have not been tested locally.
 
             ### Windows
