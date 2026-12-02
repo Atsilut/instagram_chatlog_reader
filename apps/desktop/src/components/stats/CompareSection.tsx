@@ -43,13 +43,37 @@ const ROWS: {
     cell: (p) => num(p.messages),
     onSelect: (p, ctx, name) => p.messages > 0 && ctx.drill({ kind: "messages" }, `Messages · ${name}`, { participantId: p.participantId }),
   },
-  { label: "Share of messages", cell: (p) => percent(p.messageShare) },
-  { label: "Words", cell: (p, per) => num(count(p, p.words, per)) },
-  { label: "Average length", cell: (p) => `${num(p.avgChars)} chars · ${num(p.avgWords)} words` },
-  { label: "Unique words", cell: (p) => num(p.uniqueWords) },
-  { label: "Emoji", cell: (p, per) => num(count(p, p.emoji, per)) },
+  {
+    label: "Share of messages",
+    cell: (p) => percent(p.messageShare),
+    onSelect: (p, ctx, name) => p.messages > 0 && ctx.drill({ kind: "messages" }, `Messages · ${name}`, { participantId: p.participantId }),
+  },
+  {
+    label: "Words",
+    cell: (p, per) => num(count(p, p.words, per)),
+    onSelect: (p, ctx, name) => p.messages > 0 && ctx.drill({ kind: "hasText" }, `Text messages · ${name}`, { participantId: p.participantId }),
+  },
+  {
+    label: "Average length",
+    cell: (p) => `${num(p.avgChars)} chars · ${num(p.avgWords)} words`,
+    onSelect: (p, ctx, name) => p.messages > 0 && ctx.drill({ kind: "hasText" }, `Text messages · ${name}`, { participantId: p.participantId }),
+  },
+  {
+    label: "Unique words",
+    cell: (p) => num(p.uniqueWords),
+    onSelect: (p, ctx, name) => p.messages > 0 && ctx.drill({ kind: "hasText" }, `Text messages · ${name}`, { participantId: p.participantId }),
+  },
+  {
+    label: "Emoji",
+    cell: (p, per) => num(count(p, p.emoji, per)),
+    onSelect: (p, ctx, name) => p.emoji > 0 && ctx.drill({ kind: "hasEmoji" }, `Emoji · ${name}`, { participantId: p.participantId }),
+  },
   { label: "Different emoji", cell: (p) => `${num(p.uniqueEmoji)} · ${percent(p.emojiDiversity)} variety` },
-  { label: "Messages with emoji", cell: (p) => percent(p.emojiShare) },
+  {
+    label: "Messages with emoji",
+    cell: (p) => percent(p.emojiShare),
+    onSelect: (p, ctx, name) => p.emojiShare > 0 && ctx.drill({ kind: "hasEmoji" }, `Messages with emoji · ${name}`, { participantId: p.participantId }),
+  },
   {
     label: "Punctuation",
     cell: (p, per) =>
@@ -67,13 +91,44 @@ const ROWS: {
         participantId: p.participantId,
       }),
   },
-  { label: "Reply time", cell: (p) => (p.responses ? `${minutes(p.responseAvgMinutes)} avg · ${minutes(p.responseMedianMinutes)} median` : "–") },
-  { label: "Started conversations", cell: (p) => `${num(p.initiated)} · ${percent(p.initiationShare)}` },
-  { label: "Double texts", cell: (p, per) => `${num(count(p, p.doubleTexts, per))} · ${percent(p.doubleTextShare)} of turns` },
-  { label: "Questions", cell: (p, per) => `${num(count(p, p.questions, per))} · ${percent(p.questionShare)} of messages` },
-  { label: "Media", cell: (p, per) => num(count(p, p.mediaTotal, per)) },
-  { label: "Links", cell: (p, per) => num(count(p, p.links, per)) },
-  { label: "Busiest hour", cell: (p) => (p.peakHour === null ? "–" : formatHour(p.peakHour)) },
+  {
+    label: "Reply time",
+    cell: (p) => (p.responses ? `${minutes(p.responseAvgMinutes)} avg · ${minutes(p.responseMedianMinutes)} median` : "–"),
+    onSelect: (p, ctx, name) =>
+      p.responses > 0 &&
+      ctx.drill({ kind: "responseBucket", min: 0, max: ctx.options.responseMaxMin ?? 6 * 60 }, `Replies · ${name}`, { participantId: p.participantId }),
+  },
+  {
+    label: "Started conversations",
+    cell: (p) => `${num(p.initiated)} · ${percent(p.initiationShare)}`,
+    onSelect: (p, ctx, name) => p.initiated > 0 && ctx.drill({ kind: "sessionEdge", edge: "start" }, `Started · ${name}`, { participantId: p.participantId }),
+  },
+  {
+    label: "Double texts",
+    cell: (p, per) => `${num(count(p, p.doubleTexts, per))} · ${percent(p.doubleTextShare)} of turns`,
+    onSelect: (p, ctx, name) => p.doubleTexts > 0 && ctx.drill({ kind: "doubleTexts" }, `Double texts · ${name}`, { participantId: p.participantId }),
+  },
+  {
+    label: "Questions",
+    cell: (p, per) => `${num(count(p, p.questions, per))} · ${percent(p.questionShare)} of messages`,
+    onSelect: (p, ctx, name) => p.questions > 0 && ctx.drill({ kind: "questions" }, `Questions · ${name}`, { participantId: p.participantId }),
+  },
+  {
+    label: "Media",
+    cell: (p, per) => num(count(p, p.mediaTotal, per)),
+    onSelect: (p, ctx, name) => p.mediaTotal > 0 && ctx.drill({ kind: "hasMedia" }, `Media · ${name}`, { participantId: p.participantId }),
+  },
+  {
+    label: "Links",
+    cell: (p, per) => num(count(p, p.links, per)),
+    onSelect: (p, ctx, name) => p.links > 0 && ctx.drill({ kind: "hasLink" }, `Links · ${name}`, { participantId: p.participantId }),
+  },
+  {
+    label: "Busiest hour",
+    cell: (p) => (p.peakHour === null ? "–" : formatHour(p.peakHour)),
+    onSelect: (p, ctx, name) =>
+      p.peakHour !== null && ctx.drill({ kind: "hour", hour: p.peakHour }, `${formatHour(p.peakHour)} · ${name}`, { participantId: p.participantId }),
+  },
 ];
 
 /** Each person's habits side by side; meant for chats with more than one person reported. */
@@ -133,7 +188,7 @@ function Compare({ c, ctx }: { c: ComparisonStats; ctx: TabContext }) {
         <Legend items={[{ name: "Everyone", color: "bg-zinc-700 dark:bg-zinc-200" }, ...c.people.map((p) => ({ name: name(p.participantId), color: avatarColor(p.participantId) }))]} />
       </ChartCard>
 
-      <ChartCard title="Habits per person" note={per ? "counts per 1,000 of each person's messages · click Messages or Replies to list them" : "click Messages or Replies to list them"}>
+      <ChartCard title="Habits per person" note={per ? "counts per 1,000 of each person's messages · click a number to list the messages" : "click a number to list the messages"}>
         <div className="overflow-x-auto">
           <table className="w-full text-sm tabular-nums">
             <thead className="text-xs text-zinc-500">

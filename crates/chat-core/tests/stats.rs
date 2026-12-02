@@ -77,7 +77,8 @@ fn overview_counts_text_media_links_and_likes() {
     assert_eq!(t.text_messages, 2);
     assert_eq!(t.words, 4);
     assert_eq!(t.characters, 20);
-    assert_eq!(t.unique_words, 3);
+    // "Hello" and "hello" stay distinct; the Words tab folds case later.
+    assert_eq!(t.unique_words, 4);
     assert_eq!(t.links, 1);
     assert_eq!(t.media.photo, 1);
     assert_eq!(t.media_total, 1);
@@ -94,7 +95,7 @@ fn overview_counts_text_media_links_and_likes() {
     assert_eq!(of(joy).totals.messages, 2);
     assert_eq!(of(bob).totals.messages, 2);
     assert_eq!(of(joy).share, 0.5);
-    assert_eq!(of(joy).totals.unique_words, 2);
+    assert_eq!(of(joy).totals.unique_words, 3);
     assert_eq!(of(bob).totals.links, 1);
 
     let lengths: Vec<i64> = o.length_histogram.iter().map(|b| b.total).collect();
@@ -305,7 +306,7 @@ fn hours_weekdays_weekend_and_late_night() {
 }
 
 #[test]
-fn participant_filter_counts_selected_but_sessions_use_everyone() {
+fn participant_filter_counts_sessions_from_the_selected_people() {
     let tmp = tempfile::tempdir().unwrap();
     let (lib, id) = chat(
         tmp.path(),
@@ -333,9 +334,10 @@ fn participant_filter_counts_selected_but_sessions_use_everyone() {
     let a = activity(&lib, &filter, 30);
     assert_eq!(a.people, vec![joy]);
     assert_eq!(a.hourly[9].total, 2);
-    assert_eq!(a.sessions.count, 1);
-    assert_eq!(a.sessions.longest.unwrap().messages, 3);
-    assert_eq!(a.longest_gap.unwrap().minutes, 20);
+    // Joy's two messages are 40 minutes apart, past the 30-minute gap.
+    assert_eq!(a.sessions.count, 2);
+    assert_eq!(a.sessions.longest.unwrap().messages, 1);
+    assert_eq!(a.longest_gap.unwrap().minutes, 40);
 }
 
 #[test]
@@ -709,7 +711,7 @@ fn replies_pair_across_sessions_within_the_window() {
     assert_eq!(of(joy).responses.median_minutes, Some(0.5));
 
     let totals: Vec<i64> = i.histogram.iter().map(|b| b.total).collect();
-    assert_eq!(totals, vec![1, 2, 0, 1, 0, 0]);
+    assert_eq!(totals, vec![1, 2, 0, 1, 0]);
     assert_eq!(i.histogram.last().unwrap().max, 360);
     assert_eq!(i.by_hour.len(), 24);
     assert_eq!((i.by_hour[8].count, i.by_hour[9].count), (1, 3));
@@ -818,10 +820,31 @@ fn group_chat_turn_taking() {
     assert_eq!(of(bob).sent_received_ratio, 0.25);
 
     assert_eq!(i.responses.count, 5);
-    assert_eq!(i.long_reply_chars, 10);
-    assert_eq!((of(ann).short_replies, of(ann).long_replies), (0, 1));
+    assert_eq!(i.long_reply_words, 12);
+    assert_eq!((of(ann).short_replies, of(ann).long_replies), (0, 0));
     assert_eq!((of(bob).short_replies, of(cat).short_replies), (2, 2));
     assert_eq!(of(cat).long_replies, 0);
+}
+
+#[test]
+fn long_replies_exceed_the_reply_word_percentile() {
+    let tmp = tempfile::tempdir().unwrap();
+    let long = "one two three four five six seven eight nine ten";
+    let mut msgs = Vec::new();
+    for i in 0..10 {
+        msgs.push(m("Joy", &format!("Jul 01, 2025 9:{:02} am", i * 2), "hi"));
+        let reply = if i == 9 { long } else { "ok" };
+        msgs.push(m(ME, &format!("Jul 01, 2025 9:{:02} am", i * 2 + 1), reply));
+    }
+    let (lib, id) = chat(tmp.path(), "joy_111", "Joy", &msgs);
+    let joy = person(&lib, id, "Joy");
+    let bob = person(&lib, id, ME);
+    let i = stats::interactions(lib.conn(), &whole(id), &Default::default()).unwrap();
+    let of = |pid: i64| i.people.iter().find(|p| p.participant_id == pid).unwrap();
+
+    assert_eq!(i.long_reply_words, 1);
+    assert_eq!((of(bob).short_replies, of(bob).long_replies), (9, 1));
+    assert_eq!((of(joy).short_replies, of(joy).long_replies), (9, 0));
 }
 
 #[test]
@@ -1133,9 +1156,9 @@ fn drill_lists_the_replies_of_each_response_bucket() {
         assert_buckets_drill(&lib, &whole(id), &options);
         assert_buckets_drill(&lib, &joy_only, &options);
     }
-    let slow = stats::DrillQuery::ResponseBucket { min: 15, max: 59 };
+    let slow = stats::DrillQuery::ResponseBucket { min: 16, max: 60 };
     assert_eq!(drilled(&lib, &whole(id), slow), ["yes sorry"]);
-    let quick = stats::DrillQuery::ResponseBucket { min: 1, max: 4 };
+    let quick = stats::DrillQuery::ResponseBucket { min: 1, max: 5 };
     let texts = drilled_with(&lib, &whole(id), &reply_options(360, &["like"]), quick);
     assert_eq!(texts, ["no worries"]);
 
@@ -1211,6 +1234,177 @@ fn session_list_agrees_with_activity_and_minute_ranges() {
         ..whole(id)
     };
     let list = stats::session_list(lib.conn(), &joy_only, &options).unwrap();
-    assert_eq!((list.people.len(), list.sessions.len()), (1, 3));
-    assert_eq!(list.sessions[2].by_person, vec![0]);
+    assert_eq!(list.people.len(), 1);
+    let joy_messages: Vec<i64> = list.sessions.iter().map(|s| s.info.messages).collect();
+    assert_eq!(joy_messages, vec![1, 1, 1]);
+    assert!(list.sessions.iter().all(|s| s.by_person == vec![1]));
+}
+
+#[test]
+fn drill_counts_match_the_statistics() {
+    use stats::{DrillQuery as Q, LetterCase, ReplyLength, SessionEdge};
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, id) = chat(
+        tmp.path(),
+        "trip_222",
+        "Weekend trip",
+        &[
+            m("Ann", "Jul 02, 2025 1:00 am", "HELLO THERE").photo("1.jpg"),
+            m("Ann", "Jul 02, 2025 1:05 am", "still up"),
+            m(ME, "Jul 02, 2025 9:05 am", "yes"),
+            m("Cat", "Jul 02, 2025 9:06 am", "me too"),
+            m(ME, "Jul 02, 2025 11:00 am", "lunch?"),
+            m("Cat", "Jul 02, 2025 11:02 am", "sure"),
+            m("Cat", "Jul 02, 2025 11:03 am", "where"),
+            m("Ann", "Jul 05, 2025 10:00 am", "see https://example.com/x"),
+            m(ME, "Jul 05, 2025 10:04 am", "mIxEd Case"),
+        ],
+    );
+    let filter = whole(id);
+    let options = stats::StatsOptions::default();
+    let count = |q: Q| {
+        stats::drill(lib.conn(), &filter, &options, &q)
+            .unwrap()
+            .len() as i64
+    };
+    let o = stats::overview(lib.conn(), &filter).unwrap();
+    let i = stats::interactions(lib.conn(), &filter, &options).unwrap();
+    let a = stats::activity(lib.conn(), &filter, &options).unwrap();
+    let w = stats::words(lib.conn(), &filter, &options).unwrap();
+    let e = stats::emoji(lib.conn(), &filter).unwrap();
+
+    for b in &o.length_histogram {
+        assert_eq!(
+            count(Q::LengthBucket {
+                min: b.min,
+                max: b.max
+            }),
+            b.total,
+            "length {}..{:?}",
+            b.min,
+            b.max
+        );
+    }
+    for b in &o.words_histogram {
+        assert_eq!(
+            count(Q::WordBucket {
+                min: b.min,
+                max: b.max
+            }),
+            b.total,
+            "words {}..{:?}",
+            b.min,
+            b.max
+        );
+    }
+    assert_eq!(
+        count(Q::Capitalization {
+            pattern: LetterCase::Upper
+        }),
+        w.people
+            .iter()
+            .map(|p| p.capitalization.all_caps)
+            .sum::<i64>()
+    );
+    assert_eq!(
+        count(Q::Capitalization {
+            pattern: LetterCase::Lower
+        }),
+        w.people
+            .iter()
+            .map(|p| p.capitalization.lowercase)
+            .sum::<i64>()
+    );
+    assert_eq!(
+        count(Q::Capitalization {
+            pattern: LetterCase::Capitalized
+        }),
+        w.people
+            .iter()
+            .map(|p| p.capitalization.capitalized)
+            .sum::<i64>()
+    );
+    assert_eq!(
+        count(Q::Capitalization {
+            pattern: LetterCase::Mixed
+        }),
+        w.people.iter().map(|p| p.capitalization.mixed).sum::<i64>()
+    );
+
+    assert_eq!(
+        count(Q::Questions),
+        i.people.iter().map(|p| p.questions).sum::<i64>()
+    );
+    assert_eq!(
+        count(Q::ReplyLength {
+            length: ReplyLength::Short
+        }),
+        i.people.iter().map(|p| p.short_replies).sum::<i64>()
+    );
+    assert_eq!(
+        count(Q::ReplyLength {
+            length: ReplyLength::Long
+        }),
+        i.people.iter().map(|p| p.long_replies).sum::<i64>()
+    );
+    for hour in 0..24 {
+        assert_eq!(
+            count(Q::ResponseHour { hour }),
+            i.by_hour[hour as usize].count,
+            "hour {hour}"
+        );
+    }
+    assert_eq!(
+        count(Q::SessionEdge {
+            edge: SessionEdge::Start
+        }),
+        a.sessions.count
+    );
+    assert_eq!(
+        count(Q::SessionEdge {
+            edge: SessionEdge::End
+        }),
+        a.sessions.count
+    );
+    assert_eq!(count(Q::HourSpan { from: 0, to: 4 }), a.late_night.messages);
+    assert_eq!(
+        count(Q::Weekdays {
+            weekdays: vec![0, 6]
+        }),
+        a.weekend.weekend_messages
+    );
+    assert_eq!(
+        count(Q::Weekdays {
+            weekdays: vec![1, 2, 3, 4, 5]
+        }),
+        a.weekend.weekday_messages
+    );
+    let streak = a.streak.unwrap();
+    let on_streak: i64 = a
+        .days
+        .iter()
+        .filter(|d| (streak.first_day..=streak.last_day).contains(&d.day))
+        .map(|d| d.total)
+        .sum::<i64>();
+    assert_eq!(
+        count(Q::DaySpan {
+            first_day: streak.first_day,
+            last_day: streak.last_day
+        }),
+        on_streak
+    );
+    assert_eq!(
+        count(Q::DoubleTexts),
+        i.people
+            .iter()
+            .map(|p| p.double_texts + p.consecutive)
+            .sum::<i64>()
+    );
+    assert_eq!(count(Q::HasText), o.total.text_messages);
+    assert_eq!(
+        count(Q::HasEmoji),
+        e.people.iter().map(|p| p.messages_with_emoji).sum::<i64>()
+    );
+    assert_eq!(count(Q::HasMedia), 1);
+    assert_eq!(count(Q::HasLink), 1);
 }

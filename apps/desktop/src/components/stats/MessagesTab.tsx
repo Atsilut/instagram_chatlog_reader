@@ -73,12 +73,26 @@ function Messages({ o, ctx }: { o: OverviewStats; ctx: TabContext }) {
       </ChartCard>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <ChartCard title="Message length" note="characters per text message">
-          <BarChart groups={o.lengthHistogram.map((b) => ({ label: bucketLabel(b), values: b.byPerson, title: `${bucketLabel(b)} characters` }))} series={series} />
+        <ChartCard title="Message length" note="characters per text message · click a bar to list messages">
+          <BarChart
+            groups={o.lengthHistogram.map((b) => ({ label: bucketLabel(b), values: b.byPerson, title: `${bucketLabel(b)} characters` }))}
+            series={series}
+            onSelect={(i) => {
+              const b = o.lengthHistogram[i];
+              if (b.total > 0) ctx.drill({ kind: "lengthBucket", min: b.min, max: b.max }, `${bucketLabel(b)} characters`);
+            }}
+          />
           {legend}
         </ChartCard>
-        <ChartCard title="Words per message">
-          <BarChart groups={o.wordsHistogram.map((b) => ({ label: bucketLabel(b), values: b.byPerson, title: `${bucketLabel(b)} words` }))} series={series} />
+        <ChartCard title="Words per message" note="click a bar to list messages">
+          <BarChart
+            groups={o.wordsHistogram.map((b) => ({ label: bucketLabel(b), values: b.byPerson, title: `${bucketLabel(b)} words` }))}
+            series={series}
+            onSelect={(i) => {
+              const b = o.wordsHistogram[i];
+              if (b.total > 0) ctx.drill({ kind: "wordBucket", min: b.min, max: b.max }, `${bucketLabel(b)} words`);
+            }}
+          />
           {legend}
         </ChartCard>
       </div>

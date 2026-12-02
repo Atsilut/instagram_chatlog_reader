@@ -13,6 +13,8 @@ interface Props {
   weekdayLabels: string[];
   monthLabel: (monthIndex: number) => string;
   dayLabel: (day: number) => string;
+  /** Extra text for a day, such as its first and last message time. */
+  dayDetail?: (day: number) => string | undefined;
   onSelect?: (day: number) => void;
 }
 
@@ -26,10 +28,11 @@ const firstDayOf = (year: number, month = 0) => Date.UTC(year, month, 1) / MS_PE
 const weekdayOf = (day: number) => (((day + 4) % 7) + 7) % 7;
 
 /** One year of days as weekly columns; darker cells had more messages. */
-export function CalendarHeatmap({ days, weekStart, weekdayLabels, monthLabel, dayLabel, onSelect }: Props) {
+export function CalendarHeatmap({ days, weekStart, weekdayLabels, monthLabel, dayLabel, dayDetail, onSelect }: Props) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const years = useMemo(() => [...new Set(days.map((d) => yearOf(d.day)))].sort((a, b) => a - b), [days]);
   const [picked, setPicked] = useState<number | null>(null);
+  const [hover, setHover] = useState<number | null>(null);
   const year = picked !== null && years.includes(picked) ? picked : (years[years.length - 1] ?? new Date().getUTCFullYear());
   const counts = useMemo(() => new Map(days.map((d) => [d.day, d.total])), [days]);
   // Levels come from the whole range so colours mean the same in every year.
@@ -63,9 +66,11 @@ export function CalendarHeatmap({ days, weekStart, weekdayLabels, monthLabel, da
         height={cell}
         rx={2}
         className={`${LEVELS[level(v)]} ${onSelect && v > 0 ? "cursor-pointer" : ""}`}
+        onMouseEnter={() => setHover(day)}
+        onMouseLeave={() => setHover((h) => (h === day ? null : h))}
         onClick={onSelect && v > 0 ? () => onSelect(day) : undefined}
       >
-        <title>{`${dayLabel(day)}: ${v.toLocaleString()}`}</title>
+        <title>{`${dayLabel(day)}: ${v.toLocaleString()}${dayDetail?.(day) ? ` · ${dayDetail(day)}` : ""}`}</title>
       </rect>,
     );
   }
@@ -97,6 +102,11 @@ export function CalendarHeatmap({ days, weekStart, weekdayLabels, monthLabel, da
           {cells}
         </svg>
       )}
+      <p className="mt-1 min-h-4 text-xs text-zinc-500">
+        {hover === null
+          ? "Hover over a day to see its first and last message."
+          : `${dayLabel(hover)}: ${(counts.get(hover) ?? 0).toLocaleString()}${dayDetail?.(hover) ? ` · ${dayDetail(hover)}` : ""}`}
+      </p>
       <div className="mt-2 flex items-center justify-end gap-1 text-[10px] text-zinc-500">
         Less
         {LEVEL_SWATCHES.map((swatch) => (

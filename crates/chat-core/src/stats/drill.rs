@@ -11,13 +11,43 @@ use super::calendar::{
     MINUTES_PER_DAY,
 };
 use super::emoji::emoji_in;
-use super::interactions::{ReplyPairer, Step};
+use super::interactions::{
+    self, percentile, ReplyPairer, Step, LONG_REPLY_PERCENTILE, SHORT_REPLY_WORDS,
+};
 use super::lexicon::{self, Category};
 use super::scan::{self, Detail, Row};
+use super::sessions::SessionBuilder;
+use super::text::Case;
 use super::words::{occurrences, query_words};
 use super::{text, StatsFilter, StatsOptions};
 use crate::import::SEQ_PER_MINUTE;
 use crate::Result;
+
+/// How a message uses capital letters, matching the Words tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LetterCase {
+    Lower,
+    Capitalized,
+    Upper,
+    Mixed,
+}
+
+/// The first or last message of a conversation session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SessionEdge {
+    Start,
+    End,
+}
+
+/// A short reply or one longer than the 90th percentile of reply word counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReplyLength {
+    Short,
+    Long,
+}
 
 /// What to list. Days count from 1970-01-01, weekdays from Sunday = 0, and months are
 /// `year * 12 + month0`, as in the statistics results.
@@ -73,6 +103,50 @@ pub enum DrillQuery {
     },
     /// Every selected message in the filter; used to list one person's messages.
     Messages,
+    /// Text messages whose character count falls in `min..=max`. `max` is open when absent.
+    LengthBucket {
+        min: u32,
+        max: Option<u32>,
+    },
+    /// Text messages whose word count falls in `min..=max`. `max` is open when absent.
+    WordBucket {
+        min: u32,
+        max: Option<u32>,
+    },
+    Capitalization {
+        pattern: LetterCase,
+    },
+    /// Replies to a message sent during `hour`.
+    ResponseHour {
+        hour: u8,
+    },
+    SessionEdge {
+        edge: SessionEdge,
+    },
+    Questions,
+    /// Messages that belong to a run of two or more from the same person.
+    DoubleTexts,
+    ReplyLength {
+        length: ReplyLength,
+    },
+    /// Hours of the day from `from` through `to`, inclusive.
+    HourSpan {
+        from: u8,
+        to: u8,
+    },
+    Weekdays {
+        weekdays: Vec<u8>,
+    },
+    /// Days from `first_day` through `last_day`, inclusive.
+    DaySpan {
+        first_day: i64,
+        last_day: i64,
+    },
+    /// Messages that still have written text after URLs are removed.
+    HasText,
+    HasEmoji,
+    HasMedia,
+    HasLink,
 }
 
 impl DrillQuery {
@@ -81,6 +155,10 @@ impl DrillQuery {
         let days = |first: i64, next: i64| (first * MINUTES_PER_DAY, next * MINUTES_PER_DAY - 1);
         match *self {
             Self::Day { day } => Some(days(day, day + 1)),
+            Self::DaySpan {
+                first_day,
+                last_day,
+            } => Some(days(first_day, last_day.saturating_add(1))),
             Self::Month { month } => Some(days(
                 first_day_of_month(month),
                 first_day_of_month(month + 1),
@@ -124,6 +202,15 @@ impl<'q> Matcher<'q> {
 
     fn detail(&self) -> Detail {
         match self {
+            Self::Time(
+                DrillQuery::LengthBucket { .. }
+                | DrillQuery::WordBucket { .. }
+                | DrillQuery::Capitalization { .. }
+                | DrillQuery::Questions
+                | DrillQuery::HasText
+                | DrillQuery::HasEmoji,
+            ) => Detail::Text,
+            Self::Time(DrillQuery::HasMedia | DrillQuery::HasLink) => Detail::Full,
             Self::Time(_) => Detail::Time,
             _ => Detail::Text,
         }
@@ -160,6 +247,38 @@ impl<'q> Matcher<'q> {
                 last_sort_key,
             }) => (first_sort_key..=last_sort_key).contains(&row.sort_key),
             Self::Time(&DrillQuery::Messages) => true,
+            Self::Time(&DrillQuery::LengthBucket { min, max }) => {
+                let measured = text::measure(clean().as_deref().unwrap_or(""));
+                measured.chars > 0 && in_bucket(measured.chars, min, max)
+            }
+            Self::Time(&DrillQuery::WordBucket { min, max }) => in_bucket(
+                text::measure(clean().as_deref().unwrap_or("")).words,
+                min,
+                max,
+            ),
+            Self::Time(&DrillQuery::Capitalization { pattern }) => clean()
+                .as_deref()
+                .and_then(text::letter_case)
+                .is_some_and(|case| letter_case(case) == pattern),
+            Self::Time(&DrillQuery::Questions) => {
+                clean().is_some_and(|t| interactions::is_question(&t))
+            }
+            Self::Time(&DrillQuery::HourSpan { from, to }) => {
+                (from as usize..=to as usize).contains(&hour_of(row.ts_minute))
+            }
+            Self::Time(DrillQuery::Weekdays { weekdays }) => {
+                weekdays.contains(&(weekday_of_day(day) as u8))
+            }
+            Self::Time(&DrillQuery::DaySpan {
+                first_day,
+                last_day,
+            }) => (first_day..=last_day).contains(&day),
+            Self::Time(&DrillQuery::HasText) => {
+                text::measure(clean().as_deref().unwrap_or("")).chars > 0
+            }
+            Self::Time(&DrillQuery::HasEmoji) => clean().is_some_and(|t| !emoji_in(&t).is_empty()),
+            Self::Time(&DrillQuery::HasMedia) => row.media.total() > 0,
+            Self::Time(&DrillQuery::HasLink) => row.links > 0,
             Self::Time(_) => false,
         }
     }
@@ -175,6 +294,134 @@ fn narrowed(filter: &StatsFilter, query: &DrillQuery) -> StatsFilter {
     f
 }
 
+fn in_bucket(value: u32, min: u32, max: Option<u32>) -> bool {
+    value >= min && max.is_none_or(|max| value <= max)
+}
+
+fn letter_case(case: Case) -> LetterCase {
+    match case {
+        Case::Lower => LetterCase::Lower,
+        Case::Capitalized => LetterCase::Capitalized,
+        Case::Upper => LetterCase::Upper,
+        Case::Mixed => LetterCase::Mixed,
+    }
+}
+
+struct ReplyHit {
+    id: i64,
+    minutes: i64,
+    minute: i64,
+    /// Word count when the reply has written text.
+    words: Option<u32>,
+}
+
+fn reply_hits(
+    conn: &Connection,
+    filter: &StatsFilter,
+    options: &StatsOptions,
+    with_text: bool,
+) -> Result<Vec<ReplyHit>> {
+    let mut hits = Vec::new();
+    let mut pairer = ReplyPairer::new(options);
+    let detail = if with_text {
+        Detail::Text
+    } else {
+        Detail::Time
+    };
+    scan::for_each(conn, filter, detail, |row, selected| {
+        let measured = row
+            .text
+            .as_deref()
+            .filter(|_| row.kind.has_text())
+            .map(text::strip_urls)
+            .map(|t| text::measure(&t))
+            .unwrap_or_default();
+        if let Step::Started {
+            response: Some(r), ..
+        } = pairer.push(row)
+        {
+            if selected {
+                hits.push(ReplyHit {
+                    id: row.id,
+                    minutes: r.minutes,
+                    minute: r.minute,
+                    words: (measured.chars > 0).then_some(measured.words),
+                });
+            }
+        }
+    })?;
+    Ok(hits)
+}
+
+fn session_edge_ids(
+    conn: &Connection,
+    filter: &StatsFilter,
+    options: &StatsOptions,
+    edge: SessionEdge,
+) -> Result<Vec<i64>> {
+    let mut builder = SessionBuilder::new(options.session_gap());
+    let mut previous: Option<i64> = None;
+    let mut starts = Vec::new();
+    let mut ends = Vec::new();
+    scan::for_each(conn, filter, Detail::Time, |row, selected| {
+        if !selected {
+            return;
+        }
+        if builder.push(row.ts_minute, row.sort_key) {
+            if let Some(id) = previous {
+                ends.push(id);
+            }
+            starts.push(row.id);
+        }
+        previous = Some(row.id);
+    })?;
+    if let Some(id) = previous {
+        ends.push(id);
+    }
+    Ok(match edge {
+        SessionEdge::Start => starts,
+        SessionEdge::End => ends,
+    })
+}
+
+fn double_text_ids(
+    conn: &Connection,
+    filter: &StatsFilter,
+    options: &StatsOptions,
+) -> Result<Vec<i64>> {
+    let mut ids = Vec::new();
+    let mut open_sender: Option<i64> = None;
+    let mut run_ids: Vec<i64> = Vec::new();
+    let mut run_messages = 0i64;
+    let flush = |ids: &mut Vec<i64>, run_ids: &mut Vec<i64>, run_messages: i64| {
+        if run_messages > 1 {
+            ids.append(run_ids);
+        } else {
+            run_ids.clear();
+        }
+    };
+    scan::for_each(conn, filter, Detail::Time, |row, selected| {
+        if options.excludes(row.kind) {
+            return;
+        }
+        if open_sender == Some(row.participant_id) {
+            run_messages += 1;
+            if selected {
+                run_ids.push(row.id);
+            }
+            return;
+        }
+        flush(&mut ids, &mut run_ids, run_messages);
+        open_sender = Some(row.participant_id);
+        run_messages = 1;
+        if selected {
+            run_ids.push(row.id);
+        }
+    })?;
+    flush(&mut ids, &mut run_ids, run_messages);
+    Ok(ids)
+}
+
 /// Ids of the selected people's messages that `query` matches, in `sort_key` order.
 pub fn drill(
     conn: &Connection,
@@ -182,21 +429,44 @@ pub fn drill(
     options: &StatsOptions,
     query: &DrillQuery,
 ) -> Result<Vec<i64>> {
-    let mut ids = Vec::new();
-    if let DrillQuery::ResponseBucket { min, max } = *query {
-        let mut pairer = ReplyPairer::new(options);
-        scan::for_each(conn, filter, Detail::Time, |row, selected| {
-            if let Step::Started {
-                response: Some(r), ..
-            } = pairer.push(row)
-            {
-                if selected && (min..=max).contains(&r.minutes) {
-                    ids.push(row.id);
-                }
-            }
-        })?;
-        return Ok(ids);
+    match *query {
+        DrillQuery::ResponseBucket { min, max } => {
+            let hits = reply_hits(conn, filter, options, false)?;
+            return Ok(hits
+                .into_iter()
+                .filter(|h| (min..=max).contains(&h.minutes))
+                .map(|h| h.id)
+                .collect());
+        }
+        DrillQuery::ResponseHour { hour } => {
+            let hits = reply_hits(conn, filter, options, false)?;
+            return Ok(hits
+                .into_iter()
+                .filter(|h| hour_of(h.minute - h.minutes) == hour as usize)
+                .map(|h| h.id)
+                .collect());
+        }
+        DrillQuery::ReplyLength { length } => {
+            let hits = reply_hits(conn, filter, options, true)?;
+            let mut counts: Vec<u32> = hits.iter().filter_map(|h| h.words).collect();
+            let threshold = percentile(&mut counts, LONG_REPLY_PERCENTILE);
+            return Ok(hits
+                .into_iter()
+                .filter(|h| match (length, h.words) {
+                    (ReplyLength::Short, Some(words)) => words <= SHORT_REPLY_WORDS,
+                    (ReplyLength::Long, Some(words)) => words > threshold,
+                    _ => false,
+                })
+                .map(|h| h.id)
+                .collect());
+        }
+        DrillQuery::SessionEdge { edge } => {
+            return session_edge_ids(conn, filter, options, edge);
+        }
+        DrillQuery::DoubleTexts => return double_text_ids(conn, filter, options),
+        _ => {}
     }
+    let mut ids = Vec::new();
     let matcher = Matcher::new(query);
     scan::for_each(
         conn,

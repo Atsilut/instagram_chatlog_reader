@@ -19,16 +19,23 @@ use super::sessions::SessionBuilder;
 use super::{people, ratio, text, StatsFilter, StatsOptions};
 use crate::Result;
 
-/// Inclusive lower edges of the response-time buckets, in minutes: under 1 minute,
-/// 1-4, 5-14, 15-59, 1-6 hours, and 6 hours up to the window.
-const BUCKET_STARTS: [i64; 6] = [0, 1, 5, 15, 60, 360];
-const SHORT_REPLY_WORDS: u32 = 3;
-/// A reply is long when it has more characters than this share of text messages.
-const LONG_REPLY_PERCENTILE: f64 = 0.9;
+/// Inclusive reply-time ranges, in minutes. The last range runs through the reply
+/// window, and only when that window is longer than 6 hours.
+const REPLY_BUCKETS: [(i64, i64); 6] = [
+    (0, 0),
+    (1, 5),
+    (6, 15),
+    (16, 60),
+    (61, 360),
+    (361, i64::MAX),
+];
+pub(crate) const SHORT_REPLY_WORDS: u32 = 3;
+/// A reply is long when it has more words than this share of replies.
+pub(crate) const LONG_REPLY_PERCENTILE: f64 = 0.9;
 /// Hangul endings that ask a question without a question mark.
-const KO_QUESTION_ENDINGS: [&str; 3] = ["까요", "나요", "냐"];
-/// Final syllables that ask a question after a syllable ending in ㄹ (갈까, 먹을래).
-const KO_L_QUESTION_SYLLABLES: [char; 2] = ['까', '래'];
+const KO_QUESTION_ENDINGS: [&str; 5] = ["까요", "나요", "냐", "니", "까"];
+/// A final syllable that asks a question after a syllable ending in ㄹ (먹을래).
+const KO_L_QUESTION_SYLLABLE: char = '래';
 const HANGUL_FIRST: u32 = 0xAC00;
 const HANGUL_LAST: u32 = 0xD7A3;
 const FINALS: u32 = 28;
@@ -147,7 +154,7 @@ pub struct PersonInteractions {
     pub question_share: f64,
     /// Text responses of one to three words.
     pub short_replies: i64,
-    /// Responses longer than `Interactions::long_reply_chars`.
+    /// Responses with more words than `Interactions::long_reply_words`.
     pub long_replies: i64,
 }
 
@@ -160,14 +167,14 @@ pub struct Interactions {
     pub histogram: Vec<ResponseBucket>,
     /// 24 entries, by the hour of the message being answered.
     pub by_hour: Vec<HourResponses>,
-    /// Conversation sessions, built from everyone's messages.
+    /// Conversation sessions among the selected people.
     pub sessions: i64,
     /// The run with the most messages.
     pub longest_run: Option<Run>,
     /// The longest-lasting part of a run without a silence longer than the session gap.
     pub longest_streak: Option<Run>,
-    /// The 90th percentile of text message lengths, in characters.
-    pub long_reply_chars: u32,
+    /// The 90th percentile of reply word counts.
+    pub long_reply_words: u32,
     /// One entry per person, in the same order as every `by_person` list.
     pub people: Vec<PersonInteractions>,
 }
@@ -219,7 +226,7 @@ fn median(values: &mut [i64]) -> Option<f64> {
 }
 
 /// The nearest-rank percentile `p` (0..1) of `values`, or 0 when empty.
-fn percentile(values: &mut [u32], p: f64) -> u32 {
+pub(crate) fn percentile(values: &mut [u32], p: f64) -> u32 {
     if values.is_empty() {
         return 0;
     }
@@ -228,17 +235,15 @@ fn percentile(values: &mut [u32], p: f64) -> u32 {
     values[rank.clamp(1, values.len()) - 1]
 }
 
-/// The buckets that fit under `cap`; the last one ends at `cap`.
+/// The buckets that fit under `cap`. A range that starts inside the window ends at
+/// `cap` when the window is shorter than the range.
 fn buckets(cap: i64, people: usize) -> Vec<ResponseBucket> {
-    BUCKET_STARTS
+    REPLY_BUCKETS
         .iter()
-        .enumerate()
-        .filter(|(_, &min)| min <= cap)
-        .map(|(i, &min)| ResponseBucket {
+        .filter(|(min, _)| *min <= cap)
+        .map(|&(min, max)| ResponseBucket {
             min,
-            max: BUCKET_STARTS
-                .get(i + 1)
-                .map_or(cap, |&next| (next - 1).min(cap)),
+            max: max.min(cap),
             total: 0,
             by_person: vec![0; people],
         })
@@ -255,7 +260,7 @@ fn ends_in_l(c: char) -> bool {
 
 /// Whether text (without URLs) asks a question: it has a question mark, or its last
 /// Hangul word ends like a question.
-fn is_question(text: &str) -> bool {
+pub(crate) fn is_question(text: &str) -> bool {
     if text.contains(['?', '？']) {
         return true;
     }
@@ -268,7 +273,7 @@ fn is_question(text: &str) -> bool {
     }
     let mut rev = word.chars().rev();
     match (rev.next(), rev.next()) {
-        (Some(last), Some(before)) => KO_L_QUESTION_SYLLABLES.contains(&last) && ends_in_l(before),
+        (Some(last), Some(before)) => last == KO_L_QUESTION_SYLLABLE && ends_in_l(before),
         _ => false,
     }
 }
@@ -285,7 +290,7 @@ struct PersonAcc {
     longest_run: Option<Run>,
     questions: i64,
     short_replies: i64,
-    reply_chars: Vec<u32>,
+    reply_words: Vec<u32>,
 }
 
 /// Keeps `run` if it has more messages than `best`; the earlier one wins a tie.
@@ -423,20 +428,21 @@ pub fn interactions(
     let person_of = |id: i64| index.get(&id).copied().filter(|_| filter.selects(id));
     let mut pairer = ReplyPairer::new(options);
     let mut longest = Longest::default();
-    let mut lengths: Vec<u32> = Vec::new();
 
     scan::for_each(conn, filter, Detail::Text, |row, selected| {
         total_messages += 1;
         let person = person_of(row.participant_id).filter(|_| selected);
-        if sessions.push(row.ts_minute, row.sort_key) {
-            if let Some(q) = last_person {
-                each[q].ended += 1;
+        if selected {
+            if sessions.push(row.ts_minute, row.sort_key) {
+                if let Some(q) = last_person {
+                    each[q].ended += 1;
+                }
+                if let Some(p) = person {
+                    each[p].initiated += 1;
+                }
             }
-            if let Some(p) = person {
-                each[p].initiated += 1;
-            }
+            last_person = person;
         }
-        last_person = person;
 
         let clean = row
             .text
@@ -444,9 +450,6 @@ pub fn interactions(
             .filter(|_| row.kind.has_text())
             .map(text::strip_urls);
         let measure = clean.as_deref().map(text::measure).unwrap_or_default();
-        if measure.chars > 0 {
-            lengths.push(measure.chars);
-        }
         if let Some(p) = person {
             each[p].messages += 1;
             if clean.as_deref().is_some_and(is_question) {
@@ -475,7 +478,7 @@ pub fn interactions(
         let acc = &mut each[p];
         acc.times.push(r);
         if measure.chars > 0 {
-            acc.reply_chars.push(measure.chars);
+            acc.reply_words.push(measure.words);
             if measure.words <= SHORT_REPLY_WORDS {
                 acc.short_replies += 1;
             }
@@ -494,7 +497,13 @@ pub fn interactions(
         close_run(o, sender, &mut each, &mut longest);
     }
     let (session_stats, _) = sessions.finish();
-    let long_reply_chars = percentile(&mut lengths, LONG_REPLY_PERCENTILE);
+    let long_reply_words = {
+        let mut counts: Vec<u32> = each
+            .iter()
+            .flat_map(|a| a.reply_words.iter().copied())
+            .collect();
+        percentile(&mut counts, LONG_REPLY_PERCENTILE)
+    };
 
     Ok(Interactions {
         response_max_min: cap,
@@ -514,7 +523,7 @@ pub fn interactions(
         sessions: session_stats.count,
         longest_run: longest.run,
         longest_streak: longest.streak,
-        long_reply_chars,
+        long_reply_words,
         people: people
             .iter()
             .zip(each)
@@ -538,9 +547,9 @@ pub fn interactions(
                     question_share: ratio(acc.questions, acc.messages),
                     short_replies: acc.short_replies,
                     long_replies: acc
-                        .reply_chars
+                        .reply_words
                         .iter()
-                        .filter(|&&c| c > long_reply_chars)
+                        .filter(|&&c| c > long_reply_words)
                         .count() as i64,
                     responses: acc.times.summary(),
                 }
@@ -576,16 +585,13 @@ mod tests {
 
     #[test]
     fn buckets_end_at_the_cap() {
-        assert_eq!(edges(60), [(0, 0), (1, 4), (5, 14), (15, 59), (60, 60)]);
-        assert_eq!(
-            edges(360),
-            [(0, 0), (1, 4), (5, 14), (15, 59), (60, 359), (360, 360)]
-        );
+        assert_eq!(edges(60), [(0, 0), (1, 5), (6, 15), (16, 60)]);
+        assert_eq!(edges(360), [(0, 0), (1, 5), (6, 15), (16, 60), (61, 360)]);
         assert_eq!(
             edges(720),
-            [(0, 0), (1, 4), (5, 14), (15, 59), (60, 359), (360, 720)]
+            [(0, 0), (1, 5), (6, 15), (16, 60), (61, 360), (361, 720)]
         );
-        assert_eq!(edges(10), [(0, 0), (1, 4), (5, 10)]);
+        assert_eq!(edges(10), [(0, 0), (1, 5), (6, 10)]);
     }
 
     fn response(minutes: i64, sort_key: i64) -> Response {
@@ -622,10 +628,12 @@ mod tests {
             "뭐하냐ㅋㅋ",
             "같이 갈까",
             "뭐 먹을래",
+            "뭐하니",
+            "밥까",
         ] {
             assert!(is_question(q), "{q}");
         }
-        for s in ["봤어 아까", "우리 언니", "see you.", "", "몰라"] {
+        for s in ["봤어", "우리 오빠", "see you.", "", "몰라"] {
             assert!(!is_question(s), "{s}");
         }
     }

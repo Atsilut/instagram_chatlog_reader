@@ -61,7 +61,7 @@ pub struct SessionList {
     pub sessions: Vec<SessionSummary>,
 }
 
-/// Every session of the period, built from everyone's messages as in the Activity tab.
+/// Every session of the period, built from the selected people's messages.
 pub fn session_list(
     conn: &Connection,
     filter: &StatsFilter,
@@ -73,6 +73,9 @@ pub fn session_list(
     let mut sessions: Vec<SessionSummary> = Vec::new();
 
     scan::for_each(conn, filter, Detail::Time, |row, selected| {
+        if !selected {
+            return;
+        }
         let started = builder.push(row.ts_minute, row.sort_key);
         let info = builder.current.expect("a message was just added");
         if started {

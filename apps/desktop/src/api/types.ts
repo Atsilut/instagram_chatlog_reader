@@ -555,7 +555,7 @@ export interface PersonInteractions {
   questionShare: number;
   /** Text responses of one to three words. */
   shortReplies: number;
-  /** Responses longer than `longReplyChars`. */
+  /** Responses with more words than `longReplyWords`. */
   longReplies: number;
 }
 
@@ -567,13 +567,13 @@ export interface InteractionStats {
   histogram: ResponseBucket[];
   /** 24 entries, by the hour of the message being answered. */
   byHour: HourResponses[];
-  /** Conversation sessions, built from everyone's messages. */
+  /** Conversation sessions among the selected people. */
   sessions: number;
   longestRun: Run | null;
   /** The longest-lasting part of a run without a silence longer than the session gap. */
   longestStreak: Run | null;
-  /** The 90th percentile of text message lengths, in characters. */
-  longReplyChars: number;
+  /** The 90th percentile of reply word counts. */
+  longReplyWords: number;
   people: PersonInteractions[];
 }
 
@@ -688,7 +688,26 @@ export type DrillQuery =
   /** Replies that took `min..=max` minutes. */
   | { kind: "responseBucket"; min: number; max: number }
   /** Every selected message in the filter; used to list one person's messages. */
-  | { kind: "messages" };
+  | { kind: "messages" }
+  /** Character counts. `max` is null for the open last bucket. */
+  | { kind: "lengthBucket"; min: number; max: number | null }
+  /** Word counts. `max` is null for the open last bucket. */
+  | { kind: "wordBucket"; min: number; max: number | null }
+  | { kind: "capitalization"; pattern: "lower" | "capitalized" | "upper" | "mixed" }
+  /** Replies to a message sent during `hour`. */
+  | { kind: "responseHour"; hour: number }
+  | { kind: "sessionEdge"; edge: "start" | "end" }
+  | { kind: "questions" }
+  | { kind: "doubleTexts" }
+  | { kind: "replyLength"; length: "short" | "long" }
+  /** Hours of the day from `from` through `to`. */
+  | { kind: "hourSpan"; from: number; to: number }
+  | { kind: "weekdays"; weekdays: number[] }
+  | { kind: "daySpan"; firstDay: number; lastDay: number }
+  | { kind: "hasText" }
+  | { kind: "hasEmoji" }
+  | { kind: "hasMedia" }
+  | { kind: "hasLink" };
 
 /** A conversation session with the messages each selected person wrote in it. */
 export interface SessionSummary extends SessionInfo {
