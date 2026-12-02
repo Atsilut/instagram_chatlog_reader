@@ -27,7 +27,17 @@ Ideas, bugs, and suggestions are welcome. Open a [GitHub issue](https://github.c
 
 **Windows.** Run the setup file. It installs for your user account. Windows SmartScreen may warn you, because the installer is signed with the `Atsilut.cer` certificate in that same release (the name on the certificate is Atsilut).
 
-**Mac.** Open the disk image and drag Instagram Chat Viewer to Applications. The first time you open it, Control-click the app and choose Open.
+**Mac.** Open the disk image and drag Instagram Chat Viewer to Applications. The Mac build is not notarized by Apple, so Gatekeeper may say it could not verify the app. That is expected.
+
+- In Finder, **Control-click** (or right-click) the app and choose **Open**, then **Open** again.
+- Or clear the quarantine flag in Terminal, then open it normally:
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/Instagram Chat Viewer.app"
+open "/Applications/Instagram Chat Viewer.app"
+```
+
+If macOS only offers Move to Trash, open **System Settings → Privacy & Security**, find Instagram Chat Viewer, and click **Open Anyway**.
 
 **Linux.** Debian and Ubuntu can install the `.deb`. On other distributions, use the `.AppImage`. If it will not start, install `libfuse2`, or launch it with `APPIMAGE_EXTRACT_AND_RUN=1`.
 

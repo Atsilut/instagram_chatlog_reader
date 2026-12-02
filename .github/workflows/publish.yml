@@ -84,7 +84,17 @@ jobs:
             - Apple Silicon: the `aarch64` disk image
             - Intel: the `x64` disk image
 
-            The app is ad-hoc signed. On first launch, Control-click the app and choose Open.
+            The Mac build is ad-hoc signed and not notarized by Apple, so Gatekeeper may warn that it could not verify the app. That is expected.
+
+            - In Finder, Control-click (or right-click) the app and choose Open, then Open again.
+            - Or clear the quarantine flag in Terminal, then open it normally:
+
+            ```bash
+            xattr -dr com.apple.quarantine "/Applications/Instagram Chat Viewer.app"
+            open "/Applications/Instagram Chat Viewer.app"
+            ```
+
+            If macOS only offers Move to Trash, open System Settings → Privacy & Security, find Instagram Chat Viewer, and click Open Anyway.
 
             ### Linux (x86_64)
             - `.deb` for Debian and Ubuntu
